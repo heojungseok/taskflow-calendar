@@ -65,16 +65,21 @@ class SearchIntentOutsideTransactionTest {
     void parsesIntentWithoutTransactionOrConnection() throws Exception {
         User user = save(User.createGoogleUser("search-tx-" + UUID.randomUUID() + "@example.test", "Search Tx"));
         AtomicReference<Boolean> transactionActive = new AtomicReference<>();
+        AtomicReference<EntityManagerHolder> requestEntityManager = new AtomicReference<>();
         AtomicReference<Boolean> connectionHeld = new AtomicReference<>();
         given(taskSearchIntentParser.parse(anyString())).willAnswer(invocation -> {
             transactionActive.set(TransactionSynchronizationManager.isActualTransactionActive());
-            connectionHeld.set(requestEntityManagerHoldsConnection());
+            EntityManagerHolder holder =
+                    (EntityManagerHolder) TransactionSynchronizationManager.getResource(entityManagerFactory);
+            requestEntityManager.set(holder);
+            connectionHeld.set(holder != null && holdsConnection(holder));
             return SearchIntentNormalizer.localIntent(invocation.getArgument(0));
         });
 
         search(user, "이번 주 배포 일정");
 
         assertThat(transactionActive.get()).isFalse();
+        assertThat(requestEntityManager.get()).isNotNull();
         assertThat(connectionHeld.get()).isFalse();
     }
 
@@ -105,12 +110,7 @@ class SearchIntentOutsideTransactionTest {
                 .andExpect(status().isOk());
     }
 
-    private boolean requestEntityManagerHoldsConnection() {
-        EntityManagerHolder holder =
-                (EntityManagerHolder) TransactionSynchronizationManager.getResource(entityManagerFactory);
-        if (holder == null) {
-            return false;
-        }
+    private boolean holdsConnection(EntityManagerHolder holder) {
         return holder.getEntityManager()
                 .unwrap(SessionImplementor.class)
                 .getJdbcCoordinator()

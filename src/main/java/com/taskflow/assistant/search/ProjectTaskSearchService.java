@@ -42,9 +42,9 @@ public class ProjectTaskSearchService {
 
     public ProjectTaskSearchResponse search(String query) {
         Long userId = SecurityContextHelper.getCurrentUserId();
-        boolean demo = SecurityContextHelper.isCurrentUserDemo();
+        boolean liveAi = SecurityContextHelper.isCurrentUserLiveAi();
         SearchIntent intent = SearchIntentNormalizer.normalizeIntent(
-                demo ? SearchIntentNormalizer.localIntent(query) : parseIntent(query));
+                liveAi ? parseIntent(query) : SearchIntentNormalizer.localIntent(query));
         log.info(
                 "Task search parsed intent. queryType={}, targetType={}, domainType={}, mainAction={}, genericCompanionRequired={}, relationPolicy={}, timeIntent={}, priorityIntent={}, syncIntent={}, overallConfidence={}",
                 intent.getQueryType(),
@@ -68,28 +68,35 @@ public class ProjectTaskSearchService {
             return ProjectTaskSearchResponse.of(
                     query,
                     true,
-                    demo ? SemanticSearchStatus.DISABLED : taskSearchEmbeddingService.semanticStatus(),
+                    liveAi ? taskSearchEmbeddingService.semanticStatus() : SemanticSearchStatus.DISABLED,
                     SearchIntentResponse.from(intent),
                     List.of(),
                     List.of(),
                     FALLBACK_SUGGESTED_QUERIES);
         }
 
-        return transactionTemplate.execute(status -> rank(query, userId, demo, intent));
+        return transactionTemplate.execute(status -> rank(query, userId, liveAi, intent));
     }
 
-    private ProjectTaskSearchResponse rank(String query, Long userId, boolean demo, SearchIntent intent) {
+    private ProjectTaskSearchResponse rank(String query, Long userId, boolean liveAi, SearchIntent intent) {
         List<Task> tasks = taskRepository.findAllByDeletedFalseAndProject_OwnerUserId(userId);
-        if (!demo) {
+        if (liveAi) {
             taskSearchEmbeddingService.ensureEmbeddings(tasks);
         }
-        SemanticSearchResult semanticResult = demo
-                ? new SemanticSearchResult(Map.of(), SemanticSearchStatus.DISABLED)
-                : taskSearchEmbeddingService.searchSimilarities(intent);
-        Map<Long, Double> semanticSimilarities = semanticResult.similarities();
+        SemanticSearchResult semanticResult = liveAi
+                ? taskSearchEmbeddingService.searchSimilarities(intent)
+                : new SemanticSearchResult(Map.of(), SemanticSearchStatus.DISABLED);
+        List<ScoredTask> rankedTasks = scoreAndSort(tasks, intent, semanticResult.similarities());
+        logTopCandidates(rankedTasks);
+        // 검색을 실제로 수행한 그 호출이 돌려준 상태다. 나중에 따로 물으면
+        // 임베딩 호출 실패(429 등)를 놓친다.
+        return toResponse(query, intent, semanticResult.status(), rankedTasks);
+    }
 
+    private List<ScoredTask> scoreAndSort(
+            List<Task> tasks, SearchIntent intent, Map<Long, Double> semanticSimilarities) {
         LocalDateTime now = LocalDateTime.now(clock);
-        List<ScoredTask> rankedTasks = taskSyncStateResolver.resolveAll(tasks).stream()
+        return taskSyncStateResolver.resolveAll(tasks).stream()
                 .flatMap(snapshot -> TaskSearchScorer.score(
                                 snapshot,
                                 intent,
@@ -111,9 +118,10 @@ public class ProjectTaskSearchService {
                                 Comparator.nullsLast(Comparator.naturalOrder())))
                 .limit(TASK_RESULT_LIMIT)
                 .collect(Collectors.toList());
+    }
 
-        logTopCandidates(rankedTasks);
-
+    private ProjectTaskSearchResponse toResponse(
+            String query, SearchIntent intent, SemanticSearchStatus semanticStatus, List<ScoredTask> rankedTasks) {
         List<TaskSearchResultItemResponse> taskResults = rankedTasks.stream()
                 .map(scored -> {
                     Task task = scored.snapshot().getTask();
@@ -136,9 +144,7 @@ public class ProjectTaskSearchService {
         return ProjectTaskSearchResponse.of(
                 query,
                 false,
-                // 검색을 실제로 수행한 그 호출이 돌려준 상태다. 나중에 따로 물으면
-                // 임베딩 호출 실패(429 등)를 놓친다.
-                semanticResult.status(),
+                semanticStatus,
                 SearchIntentResponse.from(intent),
                 taskResults,
                 relatedProjects,

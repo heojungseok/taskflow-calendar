@@ -12,6 +12,8 @@ import com.taskflow.calendarsync.outbox.TaskSyncSnapshot;
 import com.taskflow.calendarsync.outbox.TaskSyncStateResolver;
 import com.taskflow.common.ErrorCode;
 import com.taskflow.common.TimeZones;
+import com.taskflow.identity.security.SecurityContextHelper;
+import com.taskflow.identity.user.Provider;
 import com.taskflow.planning.project.Project;
 import com.taskflow.planning.task.Task;
 import com.taskflow.planning.task.TaskRepository;
@@ -46,7 +48,9 @@ class ProjectTaskSearchServiceTest {
      */
     @org.junit.jupiter.api.BeforeEach
     void setUpSecurityContext() {
-        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(1L, null, null));
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken(
+                        1L, null, SecurityContextHelper.authoritiesOf(Provider.GOOGLE)));
     }
 
     @AfterEach

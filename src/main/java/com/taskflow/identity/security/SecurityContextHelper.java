@@ -11,15 +11,15 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 public class SecurityContextHelper {
 
-    private static final GrantedAuthority DEMO = new SimpleGrantedAuthority("DEMO");
+    private static final GrantedAuthority LIVE_AI = new SimpleGrantedAuthority("LIVE_AI");
 
     public static List<GrantedAuthority> authoritiesOf(Provider provider) {
-        return provider == Provider.DEMO ? List.of(DEMO) : List.of();
+        return provider == Provider.GOOGLE ? List.of(LIVE_AI) : List.of();
     }
 
-    public static boolean isCurrentUserDemo() {
+    public static boolean isCurrentUserLiveAi() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        return authentication != null && authentication.getAuthorities().contains(DEMO);
+        return authentication != null && authentication.getAuthorities().contains(LIVE_AI);
     }
 
     /**
