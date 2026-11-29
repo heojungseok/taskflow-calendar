@@ -97,8 +97,8 @@ public class ProjectTaskRecommendationService {
 
         TaskRecommendationGenerationResult generated =
                 taskRecommendationGenerator.generate(project, candidates, recommendationCount, today);
-        ProjectTaskRecommendationResponse response =
-                buildResponse(project, generatedAt, prioritizedSnapshots.size(), candidates, generated.getItems());
+        ProjectTaskRecommendationResponse response = buildResponse(
+                project, generatedAt, prioritizedSnapshots.size(), candidates, generated.getItems(), today);
 
         if (taskRecommendationCacheService.isEnabled()) {
             taskRecommendationCacheService.save(cacheKey, response);
@@ -122,7 +122,8 @@ public class ProjectTaskRecommendationService {
                         input.generatedAt(),
                         input.prioritizedSnapshots().size(),
                         candidates,
-                        localItems)
+                        localItems,
+                        input.today())
                 .withCacheStatus(TaskRecommendationCacheStatus.DEMO_LOCAL);
     }
 
@@ -157,10 +158,10 @@ public class ProjectTaskRecommendationService {
             Instant generatedAt,
             int totalEligibleTaskCount,
             List<TaskSyncSnapshot> candidates,
-            List<TaskRecommendationItemResult> generatedItems) {
+            List<TaskRecommendationItemResult> generatedItems,
+            LocalDate today) {
         Map<Long, TaskSyncSnapshot> candidateMap = new LinkedHashMap<>();
         Map<Long, Integer> candidateScoreMap = new LinkedHashMap<>();
-        LocalDate today = LocalDate.now(clock);
         for (TaskSyncSnapshot candidate : candidates) {
             Long taskId = candidate.getTask().getId();
             candidateMap.put(taskId, candidate);
