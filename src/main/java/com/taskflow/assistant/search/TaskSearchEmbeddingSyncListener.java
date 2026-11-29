@@ -4,7 +4,6 @@ import com.taskflow.planning.task.TaskChangedEvent;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -14,20 +13,21 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class TaskSearchEmbeddingSyncListener {
 
     private final TaskSearchEmbeddingService taskSearchEmbeddingService;
+    private final TaskEmbeddingRefreshExecutor refreshExecutor;
 
-    @Async("taskEmbeddingExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void on(TaskChangedEvent event) {
+        Long taskId = event.taskId();
         if (event.type() == TaskChangedEvent.Type.DELETED) {
-            taskSearchEmbeddingService.deleteTask(event.taskId());
+            refreshExecutor.submit(() -> taskSearchEmbeddingService.deleteTask(taskId));
         } else {
-            taskSearchEmbeddingService.refreshTasks(List.of(event.taskId()));
+            refreshExecutor.submit(() -> taskSearchEmbeddingService.refreshTasks(List.of(taskId)));
         }
     }
 
-    @Async("taskEmbeddingExecutor")
     @EventListener
     public void on(TaskEmbeddingRefreshRequested event) {
-        taskSearchEmbeddingService.refreshTasks(event.taskIds());
+        List<Long> taskIds = event.taskIds();
+        refreshExecutor.submit(() -> taskSearchEmbeddingService.refreshTasks(taskIds));
     }
 }

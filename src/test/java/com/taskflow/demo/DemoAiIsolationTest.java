@@ -1,6 +1,7 @@
 package com.taskflow.demo;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -150,7 +151,7 @@ class DemoAiIsolationTest {
     }
 
     @Test
-    void afterCommitEmbeddingRefreshSkipsDemoOwner() {
+    void searchRefreshRequestSkipsDemoOwner() {
         GeminiSearchProperties properties = new GeminiSearchProperties();
         properties.setSemanticEnabled(true);
         properties.setApiKey("test-key");
@@ -176,5 +177,35 @@ class DemoAiIsolationTest {
 
         verify(store, never()).findHashesByTaskIds(anyList());
         verifyNoInteractions(embeddingModel);
+    }
+
+    @Test
+    void embeddingRefreshByTaskIdSkipsDemoOwner() {
+        GeminiSearchProperties properties = new GeminiSearchProperties();
+        properties.setSemanticEnabled(true);
+        properties.setApiKey("test-key");
+        TaskSearchEmbeddingStore store = mock(TaskSearchEmbeddingStore.class);
+        TaskRepository tasks = mock(TaskRepository.class);
+        UserRepository users = mock(UserRepository.class);
+        Task task = Task.createTask(project, "Demo", null, null, null, null, false);
+        given(store.isAvailable()).willReturn(true);
+        given(users.findById(userId)).willReturn(Optional.of(demo));
+        given(tasks.findByIdAndDeletedFalse(7L)).willReturn(Optional.of(task));
+        EmbeddingModel embeddingModel = mock(EmbeddingModel.class);
+
+        TaskSearchEmbeddingService service = new TaskSearchEmbeddingService(
+                properties,
+                store,
+                tasks,
+                users,
+                new TaskFlowMetrics(new SimpleMeterRegistry()),
+                embeddingModel,
+                new TransactionTemplate(mock(PlatformTransactionManager.class)),
+                null);
+
+        service.refreshTasks(List.of(7L));
+
+        verifyNoInteractions(embeddingModel);
+        verify(store, never()).upsert(any(), any(), any(), anyList());
     }
 }

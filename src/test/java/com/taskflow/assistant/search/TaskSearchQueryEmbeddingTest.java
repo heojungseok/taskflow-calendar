@@ -4,8 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.timeout;
-import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -17,6 +15,8 @@ import jakarta.servlet.http.Cookie;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -48,7 +48,7 @@ class TaskSearchQueryEmbeddingTest extends EmbeddingFlowTestSupport {
 
         search();
 
-        verify(embeddingModel, timeout(3_000).atLeast(2)).call(any());
+        waitUntil(() -> calls.stream().anyMatch(call -> call.thread() != requestThread));
         List<EmbeddingCall> requestCalls =
                 calls.stream().filter(call -> call.thread() == requestThread).toList();
         assertThat(requestCalls).singleElement().satisfies(call -> {
@@ -58,6 +58,13 @@ class TaskSearchQueryEmbeddingTest extends EmbeddingFlowTestSupport {
         });
         assertThat(calls.stream().filter(call -> call.thread() != requestThread))
                 .anySatisfy(call -> assertThat(call.inputs()).anyMatch(input -> input.contains("체크리스트")));
+    }
+
+    private static void waitUntil(BooleanSupplier condition) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!condition.getAsBoolean() && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
     }
 
     private EmbeddingResponse record(EmbeddingRequest request) {

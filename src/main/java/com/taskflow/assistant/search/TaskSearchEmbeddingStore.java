@@ -1,6 +1,7 @@
 package com.taskflow.assistant.search;
 
 import jakarta.annotation.PostConstruct;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -12,6 +13,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.TransientDataAccessException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -128,14 +131,28 @@ public class TaskSearchEmbeddingStore {
                     toVectorLiteral(embedding),
                     Timestamp.valueOf(LocalDateTime.now(ZoneOffset.UTC)));
         } catch (DataIntegrityViolationException e) {
-            log.info("Task search vector upsert skipped because the task no longer exists. taskId={}", taskId);
+            if (isForeignKeyViolation(e)) {
+                log.info("Task search vector upsert skipped because the task no longer exists. taskId={}", taskId);
+                return;
+            }
+            disableAfterUpsertFailure(taskId, e);
+        } catch (CannotGetJdbcConnectionException | TransientDataAccessException e) {
+            log.warn("Task search vector upsert failed transiently. taskId={}, message={}", taskId, e.getMessage());
         } catch (DataAccessException e) {
-            available.set(false);
-            log.warn(
-                    "Task search vector upsert failed. Semantic search disabled. taskId={}, message={}",
-                    taskId,
-                    e.getMessage());
+            disableAfterUpsertFailure(taskId, e);
         }
+    }
+
+    private void disableAfterUpsertFailure(Long taskId, DataAccessException e) {
+        available.set(false);
+        log.warn(
+                "Task search vector upsert failed. Semantic search disabled. taskId={}, message={}",
+                taskId,
+                e.getMessage());
+    }
+
+    private boolean isForeignKeyViolation(DataIntegrityViolationException e) {
+        return e.getRootCause() instanceof SQLException sql && "23503".equals(sql.getSQLState());
     }
 
     public void delete(Long taskId) {
@@ -145,6 +162,8 @@ public class TaskSearchEmbeddingStore {
 
         try {
             jdbcTemplate.update("DELETE FROM task_search_embeddings WHERE task_id = ?", taskId);
+        } catch (CannotGetJdbcConnectionException | TransientDataAccessException e) {
+            log.warn("Task search vector delete failed transiently. taskId={}, message={}", taskId, e.getMessage());
         } catch (DataAccessException e) {
             available.set(false);
             log.warn(

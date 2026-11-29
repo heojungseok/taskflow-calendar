@@ -134,14 +134,6 @@ public class TaskSearchEmbeddingService {
         embeddingStore.delete(taskId);
     }
 
-    /**
-     * 유사도와 함께 "의미 검색이 실제로 탔는지"를 돌려준다.
-     *
-     * <p>상태를 나중에 따로 물으면 안 된다. 임베딩 호출이 실패하는 경로는
-     * 스토어를 건드리지 않아 {@code available}이 true로 남고, 그러면
-     * 쿼터가 소진돼 어휘 검색만 도는 상태가 READY로 보고된다.
-     * 실패를 아는 지점이 값을 만드는 지점이어야 한다.
-     */
     public SemanticQuery embedQuery(String rawQuery) {
         SemanticSearchStatus status = semanticStatus();
         if (status != SemanticSearchStatus.READY) {
@@ -154,6 +146,14 @@ public class TaskSearchEmbeddingService {
         return new SemanticQuery(vectors.get(0), status);
     }
 
+    /**
+     * 유사도와 함께 "의미 검색이 실제로 탔는지"를 돌려준다.
+     *
+     * <p>상태를 나중에 따로 물으면 안 된다. 임베딩 호출이 실패하는 경로는
+     * 스토어를 건드리지 않아 {@code available}이 true로 남고, 그러면
+     * 쿼터가 소진돼 어휘 검색만 도는 상태가 READY로 보고된다.
+     * 실패를 아는 지점이 값을 만드는 지점이어야 한다.
+     */
     public SemanticSearchResult searchSimilarities(SemanticQuery query, Long ownerUserId) {
         if (query.vector().isEmpty()) {
             return new SemanticSearchResult(Map.of(), query.status());
