@@ -11,52 +11,31 @@ final class SearchIntentPayloadNormalizer {
     private static final int MAX_TOPIC_TERMS = 5;
     private static final int MAX_PARTICIPANT_TERMS = 4;
     private static final int MAX_LOCATION_TERMS = 4;
-    private static final int MAX_SUGGESTED_QUERIES = 3;
     private static final Set<String> TOPIC_STOPWORDS = Set.of("일정", "작업", "업무", "할일", "할 일", "것");
     private static final Set<String> LEISURE_TERMS = Set.of("놀기", "놀이", "놀", "나들이", "여가", "데이트");
-
-    private static final Set<String> FIELD_CONFIDENCE_KEYS = Set.of(
-            "targetType",
-            "domainType",
-            "mainAction",
-            "topicTerms",
-            "participantTerms",
-            "locationTerms",
-            "genericCompanionRequired",
-            "timeIntent",
-            "priorityIntent",
-            "syncIntent");
 
     private SearchIntentPayloadNormalizer() {}
 
     static SearchIntent normalize(String rawQuery, JsonNode payload) {
         SearchQueryType queryType =
-                SearchQueryType.fromValue(payload.path("queryType").asString("TOPIC_SEARCH"));
-        SearchTargetType targetType =
-                SearchTargetType.fromValue(payload.path("targetType").asString(""));
-        SearchDomainType domainType =
-                SearchDomainType.fromValue(payload.path("domainType").asString(""));
-        SearchActionIntent mainAction =
-                SearchActionIntent.fromValue(payload.path("mainAction").asString(""));
-        List<SearchActionIntent> secondaryActions = normalizeActionIntents(payload.path("secondaryActions"));
-        List<String> topicTerms = normalizeTopicTerms(payload.path("topicTerms"));
-        List<String> participantTerms = normalizeTerms(payload.path("participantTerms"), MAX_PARTICIPANT_TERMS);
-        List<String> locationTerms = normalizeTerms(payload.path("locationTerms"), MAX_LOCATION_TERMS);
-        boolean genericCompanionRequired =
-                payload.path("genericCompanionRequired").asBoolean(false);
-        SearchTimeIntent timeIntent =
-                SearchTimeIntent.fromValue(payload.path("timeIntent").asString(""));
+                SearchQueryType.fromValue(payload.path("kind").asString("TOPIC_SEARCH"));
+        SearchTargetType targetType = SearchTargetType.fromValue(text(payload, "target"));
+        SearchDomainType domainType = SearchDomainType.fromValue(text(payload, "domain"));
+        SearchActionIntent mainAction = SearchActionIntent.fromValue(text(payload, "action"));
+        List<SearchActionIntent> secondaryActions = normalizeActionIntents(payload.path("extra"));
+        List<String> topicTerms = normalizeTopicTerms(payload.path("topics"));
+        List<String> participantTerms = people(rawQuery, payload);
+        List<String> locationTerms = places(rawQuery, payload);
+        SearchTimeIntent timeIntent = SearchTimeIntent.fromValue(text(payload, "time"));
         SearchPriorityIntent priorityIntent =
-                SearchPriorityIntent.fromValue(payload.path("priorityIntent").asString(""));
-        List<TaskStatus> statusIntents = normalizeStatusIntents(payload.path("statusIntents"));
-        SearchSyncIntent syncIntent =
-                SearchSyncIntent.fromValue(payload.path("syncIntent").asString(""));
+                SearchIntentEvidenceGuard.priority(rawQuery, SearchPriorityIntent.fromValue(text(payload, "priority")));
+        List<TaskStatus> statusIntents =
+                SearchIntentEvidenceGuard.statuses(rawQuery, normalizeStatusIntents(payload.path("status")));
+        SearchSyncIntent syncIntent = SearchSyncIntent.fromValue(text(payload, "sync"));
         SearchRelationPolicy relationPolicy =
-                SearchRelationPolicy.fromValue(payload.path("relationPolicy").asString("ALLOW_PARTIAL"));
-        double overallConfidence =
-                clampConfidence(payload.path("overallConfidence").asDouble(0.0d));
-        Map<String, Double> fieldConfidence = normalizeFieldConfidence(payload.path("fieldConfidence"));
-        List<String> suggestedQueries = normalizeSuggestedQueries(payload.path("suggestedQueries"));
+                SearchRelationPolicy.fromValue(payload.path("relation").asString("ALLOW_PARTIAL"));
+        double overallConfidence = clampConfidence(payload.path("conf").asDouble(0.0d));
+        Map<String, Double> fieldConfidence = new LinkedHashMap<>();
 
         if (mainAction == SearchActionIntent.UNKNOWN && containsLeisureTerm(topicTerms)) {
             mainAction = SearchActionIntent.MEET;
@@ -77,7 +56,7 @@ final class SearchIntentPayloadNormalizer {
                 topicTerms,
                 participantTerms,
                 locationTerms,
-                genericCompanionRequired,
+                false,
                 timeIntent,
                 priorityIntent,
                 statusIntents,
@@ -85,7 +64,7 @@ final class SearchIntentPayloadNormalizer {
                 relationPolicy,
                 overallConfidence,
                 fieldConfidence,
-                suggestedQueries);
+                List.of());
     }
 
     private static List<SearchActionIntent> normalizeActionIntents(JsonNode node) {
@@ -99,6 +78,28 @@ final class SearchIntentPayloadNormalizer {
             }
         }
         return new ArrayList<>(intents);
+    }
+
+    private static String text(JsonNode payload, String key) {
+        return payload.path(key).asString("");
+    }
+
+    private static List<String> people(String rawQuery, JsonNode payload) {
+        List<String> grounded = SearchIntentEvidenceGuard.groundedPeople(rawQuery, allTerms(payload.path("people")));
+        return limit(grounded, MAX_PARTICIPANT_TERMS);
+    }
+
+    private static List<String> places(String rawQuery, JsonNode payload) {
+        List<String> grounded = SearchIntentEvidenceGuard.groundedTerms(rawQuery, allTerms(payload.path("places")));
+        return limit(grounded, MAX_LOCATION_TERMS);
+    }
+
+    private static List<String> allTerms(JsonNode node) {
+        return normalizeTerms(node, Integer.MAX_VALUE);
+    }
+
+    private static List<String> limit(List<String> terms, int maxSize) {
+        return terms.size() <= maxSize ? terms : new ArrayList<>(terms.subList(0, maxSize));
     }
 
     private static List<String> normalizeTopicTerms(JsonNode node) {
@@ -153,36 +154,6 @@ final class SearchIntentPayloadNormalizer {
                     .ifPresent(statuses::add);
         }
         return statuses;
-    }
-
-    private static Map<String, Double> normalizeFieldConfidence(JsonNode node) {
-        Map<String, Double> confidence = new LinkedHashMap<>();
-        if (!node.isObject()) {
-            return confidence;
-        }
-        // Spring AI의 Gemini 스키마 변환이 additionalProperties:false를 버려 모델이 허용 목록 밖 키를 보낼 수 있다.
-        for (String field : node.propertyNames()) {
-            if (FIELD_CONFIDENCE_KEYS.contains(field)) {
-                confidence.put(field, clampConfidence(node.path(field).asDouble(0.0d)));
-            }
-        }
-        return confidence;
-    }
-
-    private static List<String> normalizeSuggestedQueries(JsonNode node) {
-        Set<String> queries = new LinkedHashSet<>();
-        if (node.isArray()) {
-            for (JsonNode item : node) {
-                String normalized = item.asString("").trim();
-                if (!normalized.isBlank()) {
-                    queries.add(normalized);
-                }
-                if (queries.size() >= MAX_SUGGESTED_QUERIES) {
-                    break;
-                }
-            }
-        }
-        return new ArrayList<>(queries);
     }
 
     private static double clampConfidence(double value) {

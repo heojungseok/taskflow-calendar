@@ -14,4 +14,5 @@ public class OllamaLlmProperties {
     private String keepAlive;
     private Integer numCtx;
     private int timeoutSeconds = 60;
+    private int searchIntentTimeoutSeconds = 10;
 }

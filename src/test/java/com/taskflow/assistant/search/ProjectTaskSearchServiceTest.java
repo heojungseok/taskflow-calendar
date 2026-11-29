@@ -6,9 +6,11 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.*;
 
 import com.taskflow.assistant.search.dto.ProjectTaskSearchResponse;
+import com.taskflow.assistant.search.exception.TaskSearchGenerationException;
 import com.taskflow.assistant.search.generator.TaskSearchIntentParser;
 import com.taskflow.calendarsync.outbox.TaskSyncSnapshot;
 import com.taskflow.calendarsync.outbox.TaskSyncStateResolver;
+import com.taskflow.common.ErrorCode;
 import com.taskflow.common.TimeZones;
 import com.taskflow.identity.user.UserRepository;
 import com.taskflow.planning.project.Project;
@@ -93,7 +95,7 @@ class ProjectTaskSearchServiceTest {
     }
 
     @Test
-    @DisplayName("search_핵심필드가비어있으면_fallback을반환한다")
+    @DisplayName("search_핵심필드가비어있으면_fallback과_고정재검색제안을반환한다")
     void search_returnsFallbackWhenCoreFieldsAreWeak() {
         SearchIntent intent = SearchIntent.of(
                 "중요한 거 찾아줘",
@@ -112,14 +114,35 @@ class ProjectTaskSearchServiceTest {
                 SearchRelationPolicy.ALLOW_PARTIAL,
                 0.91d,
                 Map.of("topicTerms", 0.1d, "mainAction", 0.2d),
-                List.of("이번 주 마감 일정", "차단된 작업", "캘린더 반영 안 된 일정"));
+                List.of());
         when(taskSearchIntentParser.parse("중요한 거 찾아줘")).thenReturn(intent);
 
         ProjectTaskSearchResponse response = service.search("중요한 거 찾아줘");
 
         assertTrue(response.isIntentFallback());
-        assertEquals(3, response.getSuggestedQueries().size());
+        assertEquals(List.of("이번 주 마감 일정", "캘린더 반영 안 된 일정", "차단된 작업"), response.getSuggestedQueries());
         verifyNoInteractions(taskRepository, taskSyncStateResolver);
+    }
+
+    @Test
+    @DisplayName("search_의도해석이실패하면_질의글자로만든의도로검색을이어간다")
+    void search_continuesWithQueryTermsWhenIntentParsingFails() {
+        Project alpha = project(1L, "Alpha");
+        Task deploy = task(10L, alpha, "배포 체크리스트 준비", "운영 배포 준비 문서 정리", LocalDateTime.now());
+        when(taskSearchIntentParser.parse("배포 체크리스트"))
+                .thenThrow(new TaskSearchGenerationException(
+                        ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE, "Ollama request failed: timeout"));
+        when(taskRepository.findAllByDeletedFalseAndProject_OwnerUserId(1L)).thenReturn(List.of(deploy));
+        when(taskSearchEmbeddingService.searchSimilarities(any()))
+                .thenReturn(new SemanticSearchResult(Map.of(), SemanticSearchStatus.READY));
+        when(taskSyncStateResolver.resolve(deploy)).thenReturn(snapshot(deploy, TaskSyncState.SYNCED));
+
+        ProjectTaskSearchResponse response = service.search("배포 체크리스트");
+
+        assertEquals(
+                List.of("배포 체크리스트 준비"),
+                response.getTaskResults().stream().map(r -> r.getTitle()).toList());
+        assertEquals("MIXED", response.getIntent().getTargetType());
     }
 
     @Test

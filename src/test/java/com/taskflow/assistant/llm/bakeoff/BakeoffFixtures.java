@@ -19,7 +19,9 @@ final class BakeoffFixtures {
             List<String> priorityIntent,
             List<String> mainAction,
             List<String> statusIntents,
-            List<String> expectedTopicKeywords) {}
+            List<String> expectedTopicKeywords,
+            List<String> participantTerms,
+            List<String> locationTerms) {}
 
     record RecommendationCase(
             String id,

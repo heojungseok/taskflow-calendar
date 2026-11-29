@@ -77,9 +77,10 @@ services:
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${AGENT_MODEL_NAME:?required}
       OLLAMA_TIMEOUT_SECONDS: "45"
+      OLLAMA_SEARCH_INTENT_TIMEOUT_SECONDS: ${OLLAMA_SEARCH_INTENT_TIMEOUT_SECONDS:-10}
       LLM_WEEKLY_SUMMARY_PROVIDER: ${LLM_WEEKLY_SUMMARY_PROVIDER:-ollama}
       LLM_RECOMMENDATION_PROVIDER: ${LLM_RECOMMENDATION_PROVIDER:-ollama}
-      LLM_SEARCH_INTENT_PROVIDER: ${LLM_SEARCH_INTENT_PROVIDER:-gemini}
+      LLM_SEARCH_INTENT_PROVIDER: ${LLM_SEARCH_INTENT_PROVIDER:-ollama}
     networks: [edge, data, cache, monitoring, log-ingest]
     depends_on:
       migrator: { condition: service_completed_successfully }

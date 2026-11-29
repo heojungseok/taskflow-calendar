@@ -26,14 +26,16 @@ final class SearchRunner implements FeatureRunner {
             new MetricColumn("acc_statusIntents", "status" + AFTER_NORMALIZATION, true),
             new MetricColumn("fieldAccuracy", "전체 정확도" + AFTER_NORMALIZATION, true),
             new MetricColumn("nonDefaultAccuracy", "기본값 아닌 정답만 정확도" + AFTER_NORMALIZATION, true),
-            new MetricColumn("topicRecall", "topic 재현율" + AFTER_NORMALIZATION, true));
+            new MetricColumn("topicRecall", "topic 재현율" + AFTER_NORMALIZATION, true),
+            new MetricColumn("acc_participantTerms", "사람(질의 근거)" + AFTER_NORMALIZATION, true),
+            new MetricColumn("acc_locationTerms", "장소어(질의 근거)" + AFTER_NORMALIZATION, true));
     private static final List<String> FIELDS =
             List.of("acc_targetType", "acc_timeIntent", "acc_priorityIntent", "acc_mainAction", "acc_statusIntents");
     private static final Actual DEFAULTS = new Actual("task", "unspecified", "none", "unknown", Set.of());
     private static final Map<String, Set<String>> SCHEMA_ENUMS = Map.of(
-            "targetType", Set.of("task", "project", "mixed"),
-            "mainAction", Set.of("prepare", "submit", "buy", "visit", "meet", "organize", "fix", "check", "unknown"),
-            "timeIntent",
+            "target", Set.of("task", "project", "mixed"),
+            "action", Set.of("prepare", "submit", "buy", "visit", "meet", "organize", "fix", "check", "unknown"),
+            "time",
                     Set.of(
                             "today",
                             "this_week",
@@ -43,7 +45,7 @@ final class SearchRunner implements FeatureRunner {
                             "overdue",
                             "deferred",
                             "unspecified"),
-            "priorityIntent", Set.of("urgent", "important", "must_do", "deferred", "none"));
+            "priority", Set.of("urgent", "important", "must_do", "deferred", "none"));
     private static final Set<String> STATUS_ENUM = Set.of("REQUESTED", "IN_PROGRESS", "BLOCKED", "DONE");
 
     private final List<SearchCase> cases;
@@ -85,6 +87,8 @@ final class SearchRunner implements FeatureRunner {
         String rawText = MeteredLlmProvider.lastText();
         Map<String, Double> metrics = fieldMetrics(expected, actual(intent));
         metrics.put("rawEnumViolations", (double) enumViolations(rawText));
+        metrics.put("acc_participantTerms", termsHit(expected.participantTerms(), intent.getParticipantTerms()));
+        metrics.put("acc_locationTerms", termsHit(expected.locationTerms(), intent.getLocationTerms()));
         if (!expected.expectedTopicKeywords().isEmpty()) {
             metrics.put("topicRecall", topicRecall(expected.expectedTopicKeywords(), intent));
         }
@@ -138,7 +142,7 @@ final class SearchRunner implements FeatureRunner {
                 violations++;
             }
         }
-        for (JsonNode status : payload.path("statusIntents")) {
+        for (JsonNode status : payload.path("status")) {
             if (!STATUS_ENUM.contains(status.asString(""))) {
                 violations++;
             }
@@ -171,9 +175,31 @@ final class SearchRunner implements FeatureRunner {
         return expectedSet.equals(actual) ? 1.0 : 0.0;
     }
 
+    private static double termsHit(List<String> expected, List<String> actual) {
+        if (expected.isEmpty()) {
+            return actual.isEmpty() ? 1.0 : 0.0;
+        }
+        for (String term : expected) {
+            if (!containsEither(actual, term)) {
+                return 0.0;
+            }
+        }
+        return 1.0;
+    }
+
+    private static boolean containsEither(List<String> actual, String expected) {
+        String compactExpected = TextMetrics.compact(expected);
+        for (String term : actual) {
+            String compactTerm = TextMetrics.compact(term);
+            if (compactTerm.contains(compactExpected) || compactExpected.contains(compactTerm)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static double topicRecall(List<String> keywords, SearchIntent intent) {
-        List<String> haystack = new ArrayList<>(intent.getTopicTerms());
-        haystack.addAll(intent.getSuggestedQueries());
+        List<String> haystack = intent.getTopicTerms();
         int found = 0;
         for (String keyword : keywords) {
             for (String text : haystack) {
@@ -199,7 +225,6 @@ final class SearchRunner implements FeatureRunner {
         output.put("timeIntent", intent.getTimeIntent());
         output.put("priorityIntent", intent.getPriorityIntent());
         output.put("statusIntents", intent.getStatusIntents());
-        output.put("suggestedQueries", intent.getSuggestedQueries());
         output.put("overallConfidence", intent.getOverallConfidence());
         return output;
     }

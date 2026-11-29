@@ -100,7 +100,8 @@ class GrafanaProvisioningConfigTest {
         assertThat(rule("taskflow-gemini-repeated-failures"))
                 .contains("gemini_calls_total{provider=\"gemini\",outcome=\"failure\"}");
         assertThat(rule("taskflow-local-llm-repeated-failures"))
-                .contains("gemini_calls_total{provider=\"ollama\",outcome=\"failure\"}")
+                .contains("gemini_calls_total{provider=\"ollama\",outcome=\"failure\",feature!=\"search_intent\"}")
+                .contains("feature=\"search_intent\",error_code!=\"LLM_TIMEOUT\"")
                 .contains("service: ollama");
 
         JsonNode dashboard =

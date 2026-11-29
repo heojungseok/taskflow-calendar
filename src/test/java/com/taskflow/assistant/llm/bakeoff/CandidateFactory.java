@@ -44,6 +44,7 @@ final class CandidateFactory {
         properties.setKeepAlive(OLLAMA_KEEP_ALIVE);
         properties.setNumCtx(OLLAMA_NUM_CTX);
         properties.setTimeoutSeconds(OLLAMA_TIMEOUT_SECONDS);
+        properties.setSearchIntentTimeoutSeconds(OLLAMA_TIMEOUT_SECONDS);
         LlmProvider provider = new OllamaLlmProvider(properties, objectMapper);
         Generators generators = generators(provider, new FeatureProperties(null, null));
         return new Candidate("ollama:" + model, "ollama", model, generators);

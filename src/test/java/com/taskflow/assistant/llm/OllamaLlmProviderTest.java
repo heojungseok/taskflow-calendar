@@ -112,6 +112,32 @@ class OllamaLlmProviderTest {
             assertThat(server.hits()).isZero();
         }
 
+        @Test
+        @DisplayName("검색 의도는 전용 타임아웃을 넘으면 마감 초과(일시 장애)로 끝난다")
+        void searchIntentTimeout() {
+            server.respondAfter(2500, 200, OK_BODY);
+            LlmRequest searchIntent =
+                    new LlmRequest(LlmFeature.SEARCH_INTENT, "지시", "본문", Map.of("type", "object"), 0.2, null, null);
+
+            LlmCallException e = catchThrowableOfType(
+                    LlmCallException.class, () -> providerAt(server.baseUrl()).generate(searchIntent));
+
+            assertThat(e).isNotNull();
+            assertThat(e.getErrorCode()).isEqualTo(ErrorCode.LLM_TIMEOUT);
+            assertThat(e.isTemporary()).isTrue();
+            assertThat(e.getLatencyMs()).isLessThan(2500);
+        }
+
+        @Test
+        @DisplayName("다른 기능은 검색 의도 타임아웃을 넘는 지연에도 기존 타임아웃으로 응답을 받는다")
+        void otherFeaturesKeepDefaultTimeout() {
+            server.respondAfter(1500, 200, OK_BODY);
+
+            LlmResponse response = providerAt(server.baseUrl()).generate(REQUEST);
+
+            assertThat(response.text()).isEqualTo("{\"a\":1}");
+        }
+
         private LlmCallException fail(OllamaLlmProvider target) {
             return catchThrowableOfType(LlmCallException.class, () -> target.generate(REQUEST));
         }
@@ -121,6 +147,7 @@ class OllamaLlmProviderTest {
         OllamaLlmProperties properties = properties();
         properties.setBaseUrl(baseUrl);
         properties.setTimeoutSeconds(5);
+        properties.setSearchIntentTimeoutSeconds(1);
         return new OllamaLlmProvider(properties, JsonMapper.builder().build());
     }
 

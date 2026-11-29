@@ -2,6 +2,7 @@ package com.taskflow.assistant.llm;
 
 import com.taskflow.common.ErrorCode;
 import java.net.http.HttpClient;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import org.springframework.ai.ollama.OllamaChatModel;
 import org.springframework.ai.ollama.api.OllamaApi;
@@ -19,11 +20,13 @@ public class OllamaLlmProvider implements LlmProvider {
     private final OllamaLlmProperties properties;
     private final ObjectMapper objectMapper;
     private final OllamaChatModel chatModel;
+    private final OllamaChatModel searchIntentModel;
 
     public OllamaLlmProvider(OllamaLlmProperties properties, ObjectMapper objectMapper) {
         this.properties = properties;
         this.objectMapper = objectMapper;
-        this.chatModel = createModel();
+        this.chatModel = createModel(properties.getTimeoutSeconds());
+        this.searchIntentModel = createModel(properties.getSearchIntentTimeoutSeconds());
     }
 
     @Override
@@ -40,7 +43,8 @@ public class OllamaLlmProvider implements LlmProvider {
     public LlmResponse generate(LlmRequest request) {
         long startedAt = System.currentTimeMillis();
         try {
-            return SpringAiChat.call(chatModel, request, options(request));
+            OllamaChatModel model = request.feature() == LlmFeature.SEARCH_INTENT ? searchIntentModel : chatModel;
+            return SpringAiChat.call(model, request, options(request));
         } catch (RuntimeException e) {
             throw classify(e, System.currentTimeMillis() - startedAt);
         }
@@ -70,6 +74,9 @@ public class OllamaLlmProvider implements LlmProvider {
             if (cause instanceof RestClientResponseException response) {
                 return fromStatus(response.getStatusCode().value(), latencyMs);
             }
+            if (cause instanceof HttpTimeoutException) {
+                return LlmCallException.of(ErrorCode.LLM_TIMEOUT, "Ollama request timed out", 0, latencyMs);
+            }
         }
         return LlmCallException.of(
                 ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE, "Ollama request failed: " + error.getMessage(), 0, latencyMs);
@@ -83,11 +90,11 @@ public class OllamaLlmProvider implements LlmProvider {
         return LlmCallException.of(ErrorCode.LLM_CONFIG_INVALID, "Ollama configuration is invalid", status, latencyMs);
     }
 
-    private OllamaChatModel createModel() {
+    private OllamaChatModel createModel(int timeoutSeconds) {
         HttpClient httpClient =
                 HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(Duration.ofSeconds(properties.getTimeoutSeconds()));
+        requestFactory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));
         OllamaApi api = OllamaApi.builder()
                 .baseUrl(properties.getBaseUrl())
                 .restClientBuilder(RestClient.builder().requestFactory(requestFactory))
