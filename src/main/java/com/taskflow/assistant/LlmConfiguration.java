@@ -16,7 +16,7 @@ class LlmConfiguration {
 
     @Bean
     EmbeddingModel searchEmbeddingModel(OllamaLlmProperties properties) {
-        return OllamaClients.embeddingModel(properties);
+        return OllamaClients.searchEmbeddingModel(properties);
     }
 
     @Bean

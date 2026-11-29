@@ -1,10 +1,7 @@
 package com.taskflow.assistant.llm;
 
-import com.taskflow.common.ErrorCode;
-import java.net.http.HttpTimeoutException;
 import org.springframework.ai.ollama.OllamaChatModel;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
-import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.ObjectMapper;
 
 public class OllamaLlmProvider implements LlmProvider {
@@ -62,24 +59,7 @@ public class OllamaLlmProvider implements LlmProvider {
     }
 
     LlmCallException classify(Throwable error, long latencyMs) {
-        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
-            if (cause instanceof RestClientResponseException response) {
-                return fromStatus(response.getStatusCode().value(), latencyMs);
-            }
-            if (cause instanceof HttpTimeoutException) {
-                return LlmCallException.of(ErrorCode.LLM_TIMEOUT, "Ollama request timed out", 0, latencyMs);
-            }
-        }
-        return LlmCallException.of(
-                ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE, "Ollama request failed: " + error.getMessage(), 0, latencyMs);
-    }
-
-    private LlmCallException fromStatus(int status, long latencyMs) {
-        if (status >= 500) {
-            return LlmCallException.of(
-                    ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE, "Ollama temporary failure", status, latencyMs);
-        }
-        return LlmCallException.of(ErrorCode.LLM_CONFIG_INVALID, "Ollama configuration is invalid", status, latencyMs);
+        return OllamaErrors.classify(error, latencyMs);
     }
 
     private OllamaChatModel createModel(int timeoutSeconds) {

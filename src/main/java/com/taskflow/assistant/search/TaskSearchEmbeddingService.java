@@ -1,6 +1,8 @@
 package com.taskflow.assistant.search;
 
 import com.taskflow.assistant.llm.LlmCallException;
+import com.taskflow.assistant.llm.OllamaErrors;
+import com.taskflow.assistant.llm.QueryEmbeddingOptions;
 import com.taskflow.assistant.search.exception.TaskSearchGenerationException;
 import com.taskflow.common.ErrorCode;
 import com.taskflow.identity.user.Provider;
@@ -19,6 +21,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.embedding.Embedding;
 import org.springframework.ai.embedding.EmbeddingModel;
+import org.springframework.ai.embedding.EmbeddingOptions;
 import org.springframework.ai.embedding.EmbeddingRequest;
 import org.springframework.ai.embedding.EmbeddingResponse;
 import org.springframework.context.ApplicationEventPublisher;
@@ -147,7 +150,7 @@ public class TaskSearchEmbeddingService {
         if (status != SemanticSearchStatus.READY) {
             return new SemanticQuery(List.of(), status);
         }
-        List<List<Double>> vectors = embedDocuments(List.of(QUERY_PREFIX + rawQuery));
+        List<List<Double>> vectors = embed(List.of(QUERY_PREFIX + rawQuery), new QueryEmbeddingOptions());
         if (vectors.isEmpty()) {
             return new SemanticQuery(List.of(), SemanticSearchStatus.UNAVAILABLE);
         }
@@ -159,7 +162,7 @@ public class TaskSearchEmbeddingService {
      *
      * <p>상태를 나중에 따로 물으면 안 된다. 임베딩 호출이 실패하는 경로는
      * 스토어를 건드리지 않아 {@code available}이 true로 남고, 그러면
-     * 쿼터가 소진돼 어휘 검색만 도는 상태가 READY로 보고된다.
+     * Ollama가 죽어 어휘 검색만 도는 상태가 READY로 보고된다.
      * 실패를 아는 지점이 값을 만드는 지점이어야 한다.
      */
     public SemanticSearchResult searchSimilarities(SemanticQuery query, Long ownerUserId) {
@@ -174,12 +177,16 @@ public class TaskSearchEmbeddingService {
     }
 
     private List<List<Double>> embedDocuments(List<String> documents) {
+        return embed(documents, null);
+    }
+
+    private List<List<Double>> embed(List<String> documents, EmbeddingOptions options) {
         if (documents.isEmpty()) {
             return List.of();
         }
 
         try {
-            return metrics.observeLlmCall("embedding", "ollama", () -> requestEmbeddings(documents));
+            return metrics.observeLlmCall("embedding", "ollama", () -> requestEmbeddings(documents, options));
         } catch (TaskSearchGenerationException e) {
             log.warn(
                     "Task search embedding request failed. errorCode={}",
@@ -188,13 +195,17 @@ public class TaskSearchEmbeddingService {
         }
     }
 
-    private List<List<Double>> requestEmbeddings(List<String> documents) {
+    private List<List<Double>> requestEmbeddings(List<String> documents, EmbeddingOptions options) {
+        long startedAt = System.currentTimeMillis();
+        EmbeddingResponse response;
         try {
-            return toVectors(embeddingModel.call(new EmbeddingRequest(documents, null)), documents.size());
-        } catch (LlmCallException e) {
+            response = embeddingModel.call(new EmbeddingRequest(documents, options));
+        } catch (RuntimeException e) {
+            LlmCallException classified = OllamaErrors.classify(e, System.currentTimeMillis() - startedAt);
             throw new TaskSearchGenerationException(
-                    e.getErrorCode(), "LLM embedding request failed: " + e.getMessage());
+                    classified.getErrorCode(), "LLM embedding request failed: " + classified.getMessage());
         }
+        return toVectors(response, documents.size());
     }
 
     List<List<Double>> toVectors(EmbeddingResponse response, int expectedCount) {

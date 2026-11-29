@@ -28,13 +28,19 @@ public final class OllamaClients {
                 .build();
     }
 
-    public static EmbeddingModel embeddingModel(OllamaLlmProperties properties) {
+    public static EmbeddingModel searchEmbeddingModel(OllamaLlmProperties properties) {
+        return new OllamaSearchEmbeddingModel(
+                embeddingModel(properties, properties.getTimeoutSeconds()),
+                embeddingModel(properties, properties.getSearchIntentTimeoutSeconds()));
+    }
+
+    private static EmbeddingModel embeddingModel(OllamaLlmProperties properties, int timeoutSeconds) {
         OllamaEmbeddingOptions options = OllamaEmbeddingOptions.builder()
                 .model(properties.getEmbeddingModel())
                 .keepAlive(properties.getKeepAlive())
                 .build();
         return OllamaEmbeddingModel.builder()
-                .ollamaApi(api(properties, properties.getTimeoutSeconds()))
+                .ollamaApi(api(properties, timeoutSeconds))
                 .options(options)
                 .build();
     }

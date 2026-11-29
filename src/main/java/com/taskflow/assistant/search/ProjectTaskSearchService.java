@@ -93,7 +93,7 @@ public class ProjectTaskSearchService {
         List<ScoredTask> rankedTasks = scoreAndSort(tasks, intent, semanticResult.similarities());
         logTopCandidates(rankedTasks);
         // 검색을 실제로 수행한 그 호출이 돌려준 상태다. 나중에 따로 물으면
-        // 임베딩 호출 실패(429 등)를 놓친다.
+        // 임베딩 호출 실패를 놓친다.
         return toResponse(query, intent, semanticResult.status(), rankedTasks);
     }
 
