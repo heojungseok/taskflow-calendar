@@ -25,7 +25,7 @@ class SemanticStatusTest {
         when(store.isAvailable()).thenReturn(storeAvailable);
 
         return new TaskSearchEmbeddingService(
-                properties, store, null, null, new TaskFlowMetrics(new SimpleMeterRegistry()), null);
+                properties, store, null, null, new TaskFlowMetrics(new SimpleMeterRegistry()), null, null, null);
     }
 
     @Test

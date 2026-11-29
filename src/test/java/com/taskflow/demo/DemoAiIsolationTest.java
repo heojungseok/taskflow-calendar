@@ -163,9 +163,16 @@ class DemoAiIsolationTest {
         EmbeddingModel embeddingModel = mock(EmbeddingModel.class);
 
         TaskSearchEmbeddingService service = new TaskSearchEmbeddingService(
-                properties, store, tasks, users, new TaskFlowMetrics(new SimpleMeterRegistry()), embeddingModel);
+                properties,
+                store,
+                tasks,
+                users,
+                new TaskFlowMetrics(new SimpleMeterRegistry()),
+                embeddingModel,
+                null,
+                null);
 
-        service.ensureEmbeddings(List.of(task));
+        service.requestRefreshOfStale(List.of(task));
 
         verify(store, never()).findHashesByTaskIds(anyList());
         verifyNoInteractions(embeddingModel);

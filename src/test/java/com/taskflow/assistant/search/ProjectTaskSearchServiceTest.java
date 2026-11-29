@@ -138,7 +138,7 @@ class ProjectTaskSearchServiceTest {
                 .thenThrow(new TaskSearchGenerationException(
                         ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE, "Ollama request failed: timeout"));
         when(taskRepository.findAllByDeletedFalseAndProject_OwnerUserId(1L)).thenReturn(List.of(deploy));
-        when(taskSearchEmbeddingService.searchSimilarities(any()))
+        when(taskSearchEmbeddingService.searchSimilarities(any(), any()))
                 .thenReturn(new SemanticSearchResult(Map.of(), SemanticSearchStatus.READY));
         when(taskSyncStateResolver.resolve(deploy)).thenReturn(snapshot(deploy, TaskSyncState.SYNCED));
 
@@ -181,8 +181,8 @@ class ProjectTaskSearchServiceTest {
                 List.of("이번 주 배포 준비 일정", "차단된 배포 작업", "캘린더 반영 안 된 배포 일정"));
         when(taskSearchIntentParser.parse("배포 관련")).thenReturn(intent);
         when(taskRepository.findAllByDeletedFalseAndProject_OwnerUserId(1L)).thenReturn(List.of(deployTask));
-        doNothing().when(taskSearchEmbeddingService).ensureEmbeddings(List.of(deployTask));
-        when(taskSearchEmbeddingService.searchSimilarities(any()))
+        doNothing().when(taskSearchEmbeddingService).requestRefreshOfStale(List.of(deployTask));
+        when(taskSearchEmbeddingService.searchSimilarities(any(), any()))
                 .thenReturn(new SemanticSearchResult(Map.of(), SemanticSearchStatus.READY));
         when(taskSyncStateResolver.resolve(deployTask)).thenReturn(snapshot(deployTask, TaskSyncState.SYNCED));
 
@@ -233,8 +233,8 @@ class ProjectTaskSearchServiceTest {
         when(taskSearchIntentParser.parse("이번 주 배포 준비 일정")).thenReturn(intent);
         when(taskRepository.findAllByDeletedFalseAndProject_OwnerUserId(1L))
                 .thenReturn(List.of(alphaTask, betaTask, lifeTask));
-        doNothing().when(taskSearchEmbeddingService).ensureEmbeddings(List.of(alphaTask, betaTask, lifeTask));
-        when(taskSearchEmbeddingService.searchSimilarities(any()))
+        doNothing().when(taskSearchEmbeddingService).requestRefreshOfStale(List.of(alphaTask, betaTask, lifeTask));
+        when(taskSearchEmbeddingService.searchSimilarities(any(), any()))
                 .thenReturn(new SemanticSearchResult(Map.of(), SemanticSearchStatus.READY));
         when(taskSyncStateResolver.resolve(alphaTask)).thenReturn(snapshot(alphaTask, TaskSyncState.SYNCED));
         when(taskSyncStateResolver.resolve(betaTask)).thenReturn(snapshot(betaTask, TaskSyncState.PENDING_SYNC));
@@ -282,8 +282,8 @@ class ProjectTaskSearchServiceTest {
 
         when(taskSearchIntentParser.parse("노는 일정이 뭐가 있었지?")).thenReturn(intent);
         when(taskRepository.findAllByDeletedFalseAndProject_OwnerUserId(1L)).thenReturn(List.of(outingTask, workTask));
-        doNothing().when(taskSearchEmbeddingService).ensureEmbeddings(List.of(outingTask, workTask));
-        when(taskSearchEmbeddingService.searchSimilarities(any()))
+        doNothing().when(taskSearchEmbeddingService).requestRefreshOfStale(List.of(outingTask, workTask));
+        when(taskSearchEmbeddingService.searchSimilarities(any(), any()))
                 .thenReturn(new SemanticSearchResult(Map.of(), SemanticSearchStatus.READY));
         when(taskSyncStateResolver.resolve(outingTask)).thenReturn(snapshot(outingTask, TaskSyncState.SYNC_DISABLED));
         when(taskSyncStateResolver.resolve(workTask)).thenReturn(snapshot(workTask, TaskSyncState.SYNCED));
@@ -353,8 +353,8 @@ class ProjectTaskSearchServiceTest {
                 .thenReturn(List.of(outing, friendMeet, dentist, family, qaMeeting));
         doNothing()
                 .when(taskSearchEmbeddingService)
-                .ensureEmbeddings(List.of(outing, friendMeet, dentist, family, qaMeeting));
-        when(taskSearchEmbeddingService.searchSimilarities(any()))
+                .requestRefreshOfStale(List.of(outing, friendMeet, dentist, family, qaMeeting));
+        when(taskSearchEmbeddingService.searchSimilarities(any(), any()))
                 .thenReturn(new SemanticSearchResult(
                         Map.of(
                                 30L, 0.793d,
@@ -412,8 +412,8 @@ class ProjectTaskSearchServiceTest {
 
         when(taskSearchIntentParser.parse("화상 회의 일정들")).thenReturn(intent);
         when(taskRepository.findAllByDeletedFalseAndProject_OwnerUserId(1L)).thenReturn(List.of(remoteMeeting));
-        doNothing().when(taskSearchEmbeddingService).ensureEmbeddings(List.of(remoteMeeting));
-        when(taskSearchEmbeddingService.searchSimilarities(any()))
+        doNothing().when(taskSearchEmbeddingService).requestRefreshOfStale(List.of(remoteMeeting));
+        when(taskSearchEmbeddingService.searchSimilarities(any(), any()))
                 .thenReturn(new SemanticSearchResult(Map.of(), SemanticSearchStatus.READY));
         when(taskSyncStateResolver.resolve(remoteMeeting))
                 .thenReturn(snapshot(remoteMeeting, TaskSyncState.SYNC_DISABLED));
@@ -474,8 +474,10 @@ class ProjectTaskSearchServiceTest {
         when(taskSearchIntentParser.parse("화상 회의 일정들")).thenReturn(intent);
         when(taskRepository.findAllByDeletedFalseAndProject_OwnerUserId(1L))
                 .thenReturn(List.of(onlineMeeting, qaMeeting, friendMeet));
-        doNothing().when(taskSearchEmbeddingService).ensureEmbeddings(List.of(onlineMeeting, qaMeeting, friendMeet));
-        when(taskSearchEmbeddingService.searchSimilarities(any()))
+        doNothing()
+                .when(taskSearchEmbeddingService)
+                .requestRefreshOfStale(List.of(onlineMeeting, qaMeeting, friendMeet));
+        when(taskSearchEmbeddingService.searchSimilarities(any(), any()))
                 .thenReturn(new SemanticSearchResult(
                         Map.of(
                                 60L, 0.83d,
@@ -522,8 +524,8 @@ class ProjectTaskSearchServiceTest {
 
         when(taskSearchIntentParser.parse("친구들과 노는 일정이 뭐가 있었지?")).thenReturn(intent);
         when(taskRepository.findAllByDeletedFalseAndProject_OwnerUserId(1L)).thenReturn(List.of(outing));
-        doNothing().when(taskSearchEmbeddingService).ensureEmbeddings(List.of(outing));
-        when(taskSearchEmbeddingService.searchSimilarities(any()))
+        doNothing().when(taskSearchEmbeddingService).requestRefreshOfStale(List.of(outing));
+        when(taskSearchEmbeddingService.searchSimilarities(any(), any()))
                 .thenReturn(new SemanticSearchResult(Map.of(), SemanticSearchStatus.READY));
         when(taskSyncStateResolver.resolve(outing)).thenReturn(snapshot(outing, TaskSyncState.SYNC_DISABLED));
 
@@ -590,8 +592,8 @@ class ProjectTaskSearchServiceTest {
                 .thenReturn(List.of(combined, friendOnly, hospitalOnly, genericCompanionOnly));
         doNothing()
                 .when(taskSearchEmbeddingService)
-                .ensureEmbeddings(List.of(combined, friendOnly, hospitalOnly, genericCompanionOnly));
-        when(taskSearchEmbeddingService.searchSimilarities(any()))
+                .requestRefreshOfStale(List.of(combined, friendOnly, hospitalOnly, genericCompanionOnly));
+        when(taskSearchEmbeddingService.searchSimilarities(any(), any()))
                 .thenReturn(new SemanticSearchResult(
                         Map.of(
                                 70L, 0.86d,
@@ -666,8 +668,8 @@ class ProjectTaskSearchServiceTest {
                 .thenReturn(List.of(genericCompanion, specificCompanion, soloHospital));
         doNothing()
                 .when(taskSearchEmbeddingService)
-                .ensureEmbeddings(List.of(genericCompanion, specificCompanion, soloHospital));
-        when(taskSearchEmbeddingService.searchSimilarities(any()))
+                .requestRefreshOfStale(List.of(genericCompanion, specificCompanion, soloHospital));
+        when(taskSearchEmbeddingService.searchSimilarities(any(), any()))
                 .thenReturn(new SemanticSearchResult(
                         Map.of(
                                 75L, 0.83d,
@@ -750,8 +752,8 @@ class ProjectTaskSearchServiceTest {
 
         when(taskSearchIntentParser.parse("병원 가는 일정")).thenReturn(intent);
         when(taskRepository.findAllByDeletedFalseAndProject_OwnerUserId(1L)).thenReturn(List.of(hospital));
-        doNothing().when(taskSearchEmbeddingService).ensureEmbeddings(List.of(hospital));
-        when(taskSearchEmbeddingService.searchSimilarities(any()))
+        doNothing().when(taskSearchEmbeddingService).requestRefreshOfStale(List.of(hospital));
+        when(taskSearchEmbeddingService.searchSimilarities(any(), any()))
                 .thenReturn(new SemanticSearchResult(Map.of(73L, 0.82d), SemanticSearchStatus.READY));
         when(taskSyncStateResolver.resolve(hospital)).thenReturn(snapshot(hospital, TaskSyncState.SYNC_DISABLED));
 
@@ -820,8 +822,8 @@ class ProjectTaskSearchServiceTest {
         when(taskSearchIntentParser.parse("오늘 배포 일정")).thenReturn(intent);
         when(taskRepository.findAllByDeletedFalseAndProject_OwnerUserId(1L))
                 .thenReturn(List.of(todayTask, yesterdayTask));
-        doNothing().when(taskSearchEmbeddingService).ensureEmbeddings(List.of(todayTask, yesterdayTask));
-        when(taskSearchEmbeddingService.searchSimilarities(any()))
+        doNothing().when(taskSearchEmbeddingService).requestRefreshOfStale(List.of(todayTask, yesterdayTask));
+        when(taskSearchEmbeddingService.searchSimilarities(any(), any()))
                 .thenReturn(new SemanticSearchResult(Map.of(), SemanticSearchStatus.READY));
         when(taskSyncStateResolver.resolve(todayTask)).thenReturn(snapshot(todayTask, TaskSyncState.SYNCED));
         when(taskSyncStateResolver.resolve(yesterdayTask)).thenReturn(snapshot(yesterdayTask, TaskSyncState.SYNCED));

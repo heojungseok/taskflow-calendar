@@ -22,7 +22,7 @@ class TaskSearchEmbeddingResponseTest {
 
     private final GeminiSearchProperties properties = new GeminiSearchProperties();
     private final TaskSearchEmbeddingService service = new TaskSearchEmbeddingService(
-            properties, null, null, null, new TaskFlowMetrics(new SimpleMeterRegistry()), null);
+            properties, null, null, null, new TaskFlowMetrics(new SimpleMeterRegistry()), null, null, null);
 
     @BeforeEach
     void setUp() {
