@@ -34,7 +34,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.DefaultTransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Slf4j
@@ -173,7 +175,7 @@ public class GoogleOAuthService {
 
         try {
             GoogleTokenResponse response = requestTokenRefresh(token);
-            transactionTemplate.executeWithoutResult(status -> {
+            requiresNew().executeWithoutResult(status -> {
                 token.updateAccessToken(
                         response.getAccessToken(),
                         LocalDateTime.now(ZoneOffset.UTC).plusSeconds(response.getExpiresInSeconds()));
@@ -183,7 +185,7 @@ public class GoogleOAuthService {
             log.info("Token already refreshed by another thread");
         } catch (HttpResponseException e) {
             if (isInvalidGrant(e)) {
-                transactionTemplate.executeWithoutResult(status -> tokenRepository.deleteByUserId(userId));
+                requiresNew().executeWithoutResult(status -> tokenRepository.deleteByUserId(userId));
             }
             if (e.getStatusCode() == 400 || e.getStatusCode() == 401) {
                 throw new NonRetryableIntegrationException("Refresh token 만료 또는 폐기.", e.getStatusCode(), e);
@@ -192,6 +194,12 @@ public class GoogleOAuthService {
         } catch (IOException e) {
             throw new RetryableIntegrationException("Token refresh 실패", e);
         }
+    }
+
+    private TransactionTemplate requiresNew() {
+        return new TransactionTemplate(
+                transactionTemplate.getTransactionManager(),
+                new DefaultTransactionDefinition(TransactionDefinition.PROPAGATION_REQUIRES_NEW));
     }
 
     private boolean isInvalidGrant(HttpResponseException exception) {
