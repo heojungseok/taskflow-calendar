@@ -40,7 +40,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-@SpringBootTest(properties = {"outbox.worker.enabled=false", "gemini.search.semantic-enabled=false"})
+@SpringBootTest(properties = {"outbox.worker.enabled=false", "llm.search.semantic-enabled=false"})
 @AutoConfigureMockMvc
 class AssistantLlmOutsideTransactionTest {
 

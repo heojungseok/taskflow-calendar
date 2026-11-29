@@ -1,28 +1,19 @@
 package com.taskflow.assistant.search;
 
-import com.taskflow.assistant.llm.GeminiProperties;
+import com.taskflow.assistant.llm.LlmSamplingProperties;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 @Component
-@ConfigurationProperties(prefix = "gemini.search")
-public class GeminiSearchProperties extends GeminiProperties {
+@ConfigurationProperties(prefix = "llm.search")
+public class SearchProperties extends LlmSamplingProperties {
 
-    private String embeddingModel = "gemini-embedding-001";
     private boolean semanticEnabled = true;
-    private int embeddingDimensions = 3072;
+    private int embeddingDimensions = 768;
     private int lexicalCandidateLimit = 50;
     private int semanticCandidateLimit = 50;
     private int embeddingBatchSize = 16;
     private boolean schemaManagementEnabled;
-
-    public String getEmbeddingModel() {
-        return embeddingModel;
-    }
-
-    public void setEmbeddingModel(String embeddingModel) {
-        this.embeddingModel = embeddingModel;
-    }
 
     public boolean isSemanticEnabled() {
         return semanticEnabled;

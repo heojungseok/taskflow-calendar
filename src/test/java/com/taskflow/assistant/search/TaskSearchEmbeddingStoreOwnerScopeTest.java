@@ -38,7 +38,7 @@ class TaskSearchEmbeddingStoreOwnerScopeTest {
 
     @BeforeEach
     void setUp() {
-        GeminiSearchProperties properties = new GeminiSearchProperties();
+        SearchProperties properties = new SearchProperties();
         properties.setSchemaManagementEnabled(true);
         store = new TaskSearchEmbeddingStore(new JdbcTemplate(dataSource), properties);
         store.initialize();

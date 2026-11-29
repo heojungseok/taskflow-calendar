@@ -80,7 +80,7 @@ final class WeeklySummaryResponseFormat {
             String reason = response.finishReason() == null ? "unknown" : response.finishReason();
             throw new WeeklySummaryGenerationException(
                     ErrorCode.LLM_INVALID_RESPONSE,
-                    "Gemini response did not contain summary text. finishReason=" + reason,
+                    "LLM response did not contain summary text. finishReason=" + reason,
                     false);
         }
 
@@ -89,7 +89,7 @@ final class WeeklySummaryResponseFormat {
             payload = new LlmJsonReader(objectMapper).read(response.text());
         } catch (JacksonException e) {
             throw new WeeklySummaryGenerationException(
-                    ErrorCode.LLM_INVALID_RESPONSE, "Gemini response payload was not valid JSON", false);
+                    ErrorCode.LLM_INVALID_RESPONSE, "LLM response payload was not valid JSON", false);
         }
 
         return WeeklySummarySectionsResult.of(
@@ -106,7 +106,7 @@ final class WeeklySummaryResponseFormat {
         if (sectionNode.isMissingNode() || sectionNode.isNull()) {
             throw new WeeklySummaryGenerationException(
                     ErrorCode.LLM_INVALID_RESPONSE,
-                    "Gemini response did not contain " + bucket.name().toLowerCase(Locale.ROOT) + " section",
+                    "LLM response did not contain " + bucket.name().toLowerCase(Locale.ROOT) + " section",
                     false);
         }
 
@@ -114,7 +114,7 @@ final class WeeklySummaryResponseFormat {
         if (summary.isBlank()) {
             throw new WeeklySummaryGenerationException(
                     ErrorCode.LLM_INVALID_RESPONSE,
-                    "Gemini " + bucket.name().toLowerCase(Locale.ROOT) + " summary payload was empty",
+                    "LLM " + bucket.name().toLowerCase(Locale.ROOT) + " summary payload was empty",
                     false);
         }
 

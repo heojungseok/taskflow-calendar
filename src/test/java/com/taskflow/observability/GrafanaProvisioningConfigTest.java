@@ -71,7 +71,7 @@ class GrafanaProvisioningConfigTest {
         assertThat(alerts)
                 .contains("group_by: [environment]", ".Alerts.Firing", ".Alerts.Resolved")
                 .doesNotContain(".CommonAnnotations")
-                .contains("uid: taskflow-gemini-quota-exhausted", "uid: taskflow-gemini-repeated-failures")
+                .doesNotContain("uid: taskflow-gemini-quota-exhausted", "uid: taskflow-gemini-repeated-failures")
                 .contains("uid: taskflow-local-llm-repeated-failures")
                 .contains("summary: DEMO 트래픽 급증", "summary: Backend 메트릭 수집 중단")
                 .contains("uid: taskflow-database-metrics-down", "summary: DB 메트릭 수집 중단")
@@ -84,21 +84,17 @@ class GrafanaProvisioningConfigTest {
                 .contains("**결과** 알럿 상태가 정상화됐습니다.", "**추가 확인 필요**")
                 .contains("{{ len .Alerts }}건", "{{ $externalURL }}d/taskflow/taskflow")
                 .doesNotContain("\n        dashboardUid:", "\n        panelId:", "__panelId__: \"13\"")
-                .doesNotContain("정상 상태로 돌아왔습니다", "키·모델을 수정", "/ {{ .Labels.environment }}");
+                .doesNotContain("정상 상태로 돌아왔습니다", "키·모델을 수정", "/ {{ .Labels.environment }}")
+                .doesNotContain("provider=\"gemini\"", "를 gemini로 되돌리");
         assertThat(alerts.lines()
                         .filter(line -> line.startsWith("      - uid: taskflow-") && !line.contains("discord"))
                         .count())
-                .isEqualTo(16);
+                .isEqualTo(14);
     }
 
     @Test
-    @DisplayName("Gemini 알림은 Gemini 호출만, 로컬 모델 알림은 Ollama 호출만 세고 LLM 패널은 제공자별로 나눈다")
+    @DisplayName("로컬 모델 알림은 Ollama 호출만 세고 LLM 패널은 제공자별로 나눈다")
     void llmAlertsAndPanelsSplitByProvider() throws Exception {
-        assertThat(rule("taskflow-gemini-quota-exhausted"))
-                .contains(
-                        "gemini_calls_total{provider=\"gemini\",outcome=\"failure\",error_code=\"LLM_QUOTA_EXHAUSTED\"}");
-        assertThat(rule("taskflow-gemini-repeated-failures"))
-                .contains("gemini_calls_total{provider=\"gemini\",outcome=\"failure\"}");
         assertThat(rule("taskflow-local-llm-repeated-failures"))
                 .contains("gemini_calls_total{provider=\"ollama\",outcome=\"failure\",feature!=\"search_intent\"}")
                 .contains("feature=\"search_intent\",error_code!=\"LLM_TIMEOUT\"")
@@ -113,12 +109,6 @@ class GrafanaProvisioningConfigTest {
                                 .path("expr")
                                 .asString())
                         .contains("provider"));
-        assertThat(findPanel(dashboard.path("panels"), "Gemini 429 분류 (1h)")
-                        .path("targets")
-                        .get(0)
-                        .path("expr")
-                        .asString())
-                .contains("provider=\"gemini\"");
     }
 
     @Test

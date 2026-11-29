@@ -28,9 +28,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest(
         properties = {
             "outbox.worker.enabled=false",
-            "gemini.search.semantic-enabled=true",
-            "gemini.search.api-key=test-key",
-            "gemini.search.schema-management-enabled=true"
+            "llm.search.semantic-enabled=true",
+            "llm.search.schema-management-enabled=true"
         })
 @AutoConfigureMockMvc
 abstract class EmbeddingFlowTestSupport {
@@ -39,7 +38,7 @@ abstract class EmbeddingFlowTestSupport {
     protected MockMvc mvc;
 
     @Autowired
-    protected GeminiSearchProperties properties;
+    protected SearchProperties properties;
 
     @Autowired
     protected UserRepository userRepository;

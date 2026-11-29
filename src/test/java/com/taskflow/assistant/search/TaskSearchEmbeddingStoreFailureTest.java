@@ -20,7 +20,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class TaskSearchEmbeddingStoreFailureTest {
 
     private final JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
-    private final GeminiSearchProperties properties = new GeminiSearchProperties();
+    private final SearchProperties properties = new SearchProperties();
     private TaskSearchEmbeddingStore store;
     private List<Double> vector;
 

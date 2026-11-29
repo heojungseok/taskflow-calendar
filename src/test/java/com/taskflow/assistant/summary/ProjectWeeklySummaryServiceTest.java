@@ -91,12 +91,8 @@ class ProjectWeeklySummaryServiceTest {
 
     private Project project;
 
-    private GeminiSummaryProperties geminiProperties;
-
     @BeforeEach
     void setUp() {
-        geminiProperties = new GeminiSummaryProperties();
-        geminiProperties.setModel("gemini-2.5-flash");
         service = new ProjectWeeklySummaryService(
                 projectRepository,
                 taskRepository,

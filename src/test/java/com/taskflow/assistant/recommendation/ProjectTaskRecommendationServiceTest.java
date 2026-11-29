@@ -89,8 +89,6 @@ class ProjectTaskRecommendationServiceTest {
 
     @BeforeEach
     void setUp() {
-        GeminiRecommendationProperties geminiProperties = new GeminiRecommendationProperties();
-        geminiProperties.setModel("gemini-2.5-flash");
         service = new ProjectTaskRecommendationService(
                 projectRepository,
                 taskRepository,

@@ -48,15 +48,11 @@ class LlmWeeklySummaryGeneratorTest {
     private ObjectMapper objectMapper;
     private Project project;
 
-    private GeminiSummaryProperties properties;
+    private SummaryGenerationProperties properties;
 
     @BeforeEach
     void setUp() {
-        properties = new GeminiSummaryProperties();
-        properties.setApiKey("test-key");
-        properties.setModel("gemini-2.5-flash");
-        properties.setBaseUrl("https://example.com/v1beta");
-        properties.setTimeoutSeconds(5);
+        properties = new SummaryGenerationProperties();
         properties.setTemperature(0.2);
 
         objectMapper = new ObjectMapper();
@@ -413,7 +409,7 @@ class LlmWeeklySummaryGeneratorTest {
     }
 
     @Test
-    @DisplayName("Gemini 호출이 실패하면 분류 결과를 요약 예외로 넘기고 실패 로그에 관측 metrics를 남긴다")
+    @DisplayName("LLM 호출이 실패하면 분류 결과를 요약 예외로 넘기고 실패 로그에 관측 metrics를 남긴다")
     void upstreamFailure_carriesClassificationAndLogsMetrics(CapturedOutput output) {
         provider.failWith(new LlmCallException(
                 ErrorCode.LLM_RATE_LIMITED_TEMPORARY,
@@ -444,7 +440,7 @@ class LlmWeeklySummaryGeneratorTest {
         assertEquals("HEADER", exception.getClassificationSource());
         assertEquals("120", exception.getRetryAfter());
         assertTrue(exception.isFallbackEligible());
-        assertTrue(output.getOut().contains("Gemini summary request failed."));
+        assertTrue(output.getOut().contains("LLM summary request failed."));
         assertTrue(output.getOut().contains("statusCode=429"));
         assertTrue(output.getOut().contains("promptInputFingerprint="));
         assertTrue(output.getOut().contains("unsyncedDescBriefChars="));
@@ -460,7 +456,7 @@ class LlmWeeklySummaryGeneratorTest {
         WeeklySummarySectionsResult result = generator.generate(
                 project, oneSynced(), 1, oneUnsynced(), 1, LocalDate.of(2026, 3, 23), LocalDate.of(2026, 3, 29));
 
-        assertTrue(output.getOut().contains("Gemini summary request succeeded."));
+        assertTrue(output.getOut().contains("LLM summary request succeeded."));
         assertTrue(output.getOut().contains("model=gemini-served-model"));
         LlmRequest sent = provider.lastRequest();
         int promptLength =
@@ -532,10 +528,10 @@ class LlmWeeklySummaryGeneratorTest {
                 snapshot(task("봄 옷장 정리", "외투를 정리하고 수납 상자를 준비한다.", TaskStatus.REQUESTED), TaskSyncState.SYNC_DISABLED));
     }
 
-    private GeminiSummaryProperties generatorProperties() throws Exception {
+    private SummaryGenerationProperties generatorProperties() throws Exception {
         java.lang.reflect.Field field = LlmWeeklySummaryGenerator.class.getDeclaredField("properties");
         field.setAccessible(true);
-        return (GeminiSummaryProperties) field.get(generator);
+        return (SummaryGenerationProperties) field.get(generator);
     }
 
     private Task task(String title, String description, TaskStatus status) {

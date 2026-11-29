@@ -1,21 +1,10 @@
 package com.taskflow.assistant.llm;
 
-import com.taskflow.common.ErrorCode;
-import java.net.http.HttpClient;
-import java.net.http.HttpTimeoutException;
-import java.time.Duration;
 import org.springframework.ai.ollama.OllamaChatModel;
-import org.springframework.ai.ollama.api.OllamaApi;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.web.client.DefaultResponseErrorHandler;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.ObjectMapper;
 
 public class OllamaLlmProvider implements LlmProvider {
-
-    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
 
     private final OllamaLlmProperties properties;
     private final ObjectMapper objectMapper;
@@ -70,38 +59,12 @@ public class OllamaLlmProvider implements LlmProvider {
     }
 
     LlmCallException classify(Throwable error, long latencyMs) {
-        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
-            if (cause instanceof RestClientResponseException response) {
-                return fromStatus(response.getStatusCode().value(), latencyMs);
-            }
-            if (cause instanceof HttpTimeoutException) {
-                return LlmCallException.of(ErrorCode.LLM_TIMEOUT, "Ollama request timed out", 0, latencyMs);
-            }
-        }
-        return LlmCallException.of(
-                ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE, "Ollama request failed: " + error.getMessage(), 0, latencyMs);
-    }
-
-    private LlmCallException fromStatus(int status, long latencyMs) {
-        if (status >= 500) {
-            return LlmCallException.of(
-                    ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE, "Ollama temporary failure", status, latencyMs);
-        }
-        return LlmCallException.of(ErrorCode.LLM_CONFIG_INVALID, "Ollama configuration is invalid", status, latencyMs);
+        return OllamaErrors.classify(error, latencyMs);
     }
 
     private OllamaChatModel createModel(int timeoutSeconds) {
-        HttpClient httpClient =
-                HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
-        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));
-        OllamaApi api = OllamaApi.builder()
-                .baseUrl(properties.getBaseUrl())
-                .restClientBuilder(RestClient.builder().requestFactory(requestFactory))
-                .responseErrorHandler(new DefaultResponseErrorHandler())
-                .build();
         return OllamaChatModel.builder()
-                .ollamaApi(api)
+                .ollamaApi(OllamaClients.api(properties, timeoutSeconds))
                 .retryTemplate(NoRetry.template())
                 .build();
     }

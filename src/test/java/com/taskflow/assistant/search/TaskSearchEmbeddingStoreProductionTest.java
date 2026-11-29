@@ -15,7 +15,7 @@ class TaskSearchEmbeddingStoreProductionTest {
     @Test
     void productionValidationDoesNotExecuteDdl() {
         JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
-        GeminiSearchProperties properties = new GeminiSearchProperties();
+        SearchProperties properties = new SearchProperties();
         properties.setSchemaManagementEnabled(false);
         when(jdbcTemplate.query(anyString(), any(org.springframework.jdbc.core.ResultSetExtractor.class)))
                 .thenReturn(properties.getEmbeddingDimensions());

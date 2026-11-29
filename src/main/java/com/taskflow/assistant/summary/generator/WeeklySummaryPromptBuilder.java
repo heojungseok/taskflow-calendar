@@ -2,8 +2,8 @@ package com.taskflow.assistant.summary.generator;
 
 import com.taskflow.assistant.llm.LlmFeature;
 import com.taskflow.assistant.llm.LlmRequest;
-import com.taskflow.assistant.summary.GeminiSummaryProperties;
 import com.taskflow.assistant.summary.SummaryBucket;
+import com.taskflow.assistant.summary.SummaryGenerationProperties;
 import com.taskflow.calendarsync.outbox.TaskSyncSnapshot;
 import com.taskflow.planning.project.Project;
 import java.nio.charset.StandardCharsets;
@@ -21,12 +21,12 @@ import tools.jackson.databind.ObjectMapper;
 /** 주간 요약 LLM 요청(시스템 지시, 입력 JSON, 생성 설정)과 그 지표를 만든다. */
 final class WeeklySummaryPromptBuilder {
 
-    private final GeminiSummaryProperties properties;
+    private final SummaryGenerationProperties properties;
     private final ObjectMapper objectMapper;
     private final Clock clock;
     private final SummaryPromptTaskSupport promptTaskSupport = new SummaryPromptTaskSupport();
 
-    WeeklySummaryPromptBuilder(GeminiSummaryProperties properties, ObjectMapper objectMapper, Clock clock) {
+    WeeklySummaryPromptBuilder(SummaryGenerationProperties properties, ObjectMapper objectMapper, Clock clock) {
         this.properties = properties;
         this.objectMapper = objectMapper;
         this.clock = clock;

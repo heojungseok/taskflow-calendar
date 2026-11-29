@@ -1,6 +1,8 @@
 package com.taskflow.assistant.search;
 
 import com.taskflow.assistant.llm.LlmCallException;
+import com.taskflow.assistant.llm.OllamaErrors;
+import com.taskflow.assistant.llm.QueryEmbeddingOptions;
 import com.taskflow.assistant.search.exception.TaskSearchGenerationException;
 import com.taskflow.common.ErrorCode;
 import com.taskflow.identity.user.Provider;
@@ -19,6 +21,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.embedding.Embedding;
 import org.springframework.ai.embedding.EmbeddingModel;
+import org.springframework.ai.embedding.EmbeddingOptions;
 import org.springframework.ai.embedding.EmbeddingRequest;
 import org.springframework.ai.embedding.EmbeddingResponse;
 import org.springframework.context.ApplicationEventPublisher;
@@ -31,7 +34,10 @@ public class TaskSearchEmbeddingService {
 
     private static final Logger log = LoggerFactory.getLogger(TaskSearchEmbeddingService.class);
 
-    private final GeminiSearchProperties properties;
+    static final String QUERY_PREFIX = "task: search result | query: ";
+    static final String DOCUMENT_PREFIX = "title: none | text: ";
+
+    private final SearchProperties properties;
     private final TaskSearchEmbeddingStore embeddingStore;
     private final TaskRepository taskRepository;
     private final UserRepository userRepository;
@@ -47,11 +53,6 @@ public class TaskSearchEmbeddingService {
     public SemanticSearchStatus semanticStatus() {
         if (!properties.isSemanticEnabled()) {
             return SemanticSearchStatus.DISABLED;
-        }
-        // 켜뒀는데 키가 없으면 껐다고 하면 안 된다. 오설정을 의도로 위장하는 것이고,
-        // DISABLED는 화면에 아무 표시도 안 하므로 그대로 조용한 실패가 된다.
-        if (properties.getApiKey() == null || properties.getApiKey().isBlank()) {
-            return SemanticSearchStatus.UNAVAILABLE;
         }
         return embeddingStore.isAvailable() ? SemanticSearchStatus.READY : SemanticSearchStatus.UNAVAILABLE;
     }
@@ -83,8 +84,9 @@ public class TaskSearchEmbeddingService {
         int batchSize = Math.max(1, properties.getEmbeddingBatchSize());
         for (int i = 0; i < staleDocuments.size(); i += batchSize) {
             List<TaskDocument> batch = staleDocuments.subList(i, Math.min(i + batchSize, staleDocuments.size()));
-            List<List<Double>> vectors = embedDocuments(
-                    batch.stream().map(document -> document.sourceText).collect(Collectors.toList()));
+            List<List<Double>> vectors = embedDocuments(batch.stream()
+                    .map(document -> DOCUMENT_PREFIX + document.sourceText)
+                    .collect(Collectors.toList()));
             for (int index = 0; index < batch.size() && index < vectors.size(); index++) {
                 TaskDocument document = batch.get(index);
                 embeddingStore.upsert(document.taskId, document.sourceText, document.textHash, vectors.get(index));
@@ -148,7 +150,7 @@ public class TaskSearchEmbeddingService {
         if (status != SemanticSearchStatus.READY) {
             return new SemanticQuery(List.of(), status);
         }
-        List<List<Double>> vectors = embedDocuments(List.of(rawQuery));
+        List<List<Double>> vectors = embed(List.of(QUERY_PREFIX + rawQuery), new QueryEmbeddingOptions());
         if (vectors.isEmpty()) {
             return new SemanticQuery(List.of(), SemanticSearchStatus.UNAVAILABLE);
         }
@@ -160,7 +162,7 @@ public class TaskSearchEmbeddingService {
      *
      * <p>상태를 나중에 따로 물으면 안 된다. 임베딩 호출이 실패하는 경로는
      * 스토어를 건드리지 않아 {@code available}이 true로 남고, 그러면
-     * 쿼터가 소진돼 어휘 검색만 도는 상태가 READY로 보고된다.
+     * Ollama가 죽어 어휘 검색만 도는 상태가 READY로 보고된다.
      * 실패를 아는 지점이 값을 만드는 지점이어야 한다.
      */
     public SemanticSearchResult searchSimilarities(SemanticQuery query, Long ownerUserId) {
@@ -175,12 +177,16 @@ public class TaskSearchEmbeddingService {
     }
 
     private List<List<Double>> embedDocuments(List<String> documents) {
+        return embed(documents, null);
+    }
+
+    private List<List<Double>> embed(List<String> documents, EmbeddingOptions options) {
         if (documents.isEmpty()) {
             return List.of();
         }
 
         try {
-            return metrics.observeGeminiCall("embedding", "gemini", () -> requestEmbeddings(documents));
+            return metrics.observeLlmCall("embedding", "ollama", () -> requestEmbeddings(documents, options));
         } catch (TaskSearchGenerationException e) {
             log.warn(
                     "Task search embedding request failed. errorCode={}",
@@ -189,13 +195,17 @@ public class TaskSearchEmbeddingService {
         }
     }
 
-    private List<List<Double>> requestEmbeddings(List<String> documents) {
+    private List<List<Double>> requestEmbeddings(List<String> documents, EmbeddingOptions options) {
+        long startedAt = System.currentTimeMillis();
+        EmbeddingResponse response;
         try {
-            return toVectors(embeddingModel.call(new EmbeddingRequest(documents, null)), documents.size());
-        } catch (LlmCallException e) {
+            response = embeddingModel.call(new EmbeddingRequest(documents, options));
+        } catch (RuntimeException e) {
+            LlmCallException classified = OllamaErrors.classify(e, System.currentTimeMillis() - startedAt);
             throw new TaskSearchGenerationException(
-                    e.getErrorCode(), "Gemini embedding request failed: " + e.getMessage());
+                    classified.getErrorCode(), "LLM embedding request failed: " + classified.getMessage());
         }
+        return toVectors(response, documents.size());
     }
 
     List<List<Double>> toVectors(EmbeddingResponse response, int expectedCount) {
@@ -221,7 +231,7 @@ public class TaskSearchEmbeddingService {
 
     private TaskSearchGenerationException invalidEmbeddingResponse() {
         return new TaskSearchGenerationException(
-                ErrorCode.LLM_INVALID_RESPONSE, "Gemini embedding response was incomplete");
+                ErrorCode.LLM_INVALID_RESPONSE, "LLM embedding response was incomplete");
     }
 
     private TaskDocument toDocument(Task task) {

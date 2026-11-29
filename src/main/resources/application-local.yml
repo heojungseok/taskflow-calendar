@@ -1,6 +1,6 @@
 app:
   session:
     secure: false
-gemini:
+llm:
   search:
     schema-management-enabled: true

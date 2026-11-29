@@ -26,7 +26,7 @@ class LlmBakeoffTest {
         BakeoffConfig config = BakeoffConfig.fromEnv();
         List<Candidate> candidates = candidates(config);
         List<FeatureRunner> runners = runners(config);
-        assertFalse(candidates.isEmpty(), "후보가 없다. Ollama 모델이나 LLM_BAKEOFF_GEMINI_API_KEY를 설정한다");
+        assertFalse(candidates.isEmpty(), "후보가 없다. LLM_BAKEOFF_OLLAMA_MODELS를 설정한다");
         assertFalse(runners.isEmpty(), "LLM_BAKEOFF_FEATURES에 search, recommendation, summary 중 하나가 필요하다");
 
         OllamaControl ollama = new OllamaControl(config.ollamaBaseUrl(), objectMapper);
@@ -46,11 +46,6 @@ class LlmBakeoffTest {
         List<Candidate> candidates = new ArrayList<>();
         for (String model : config.ollamaModels()) {
             candidates.add(factory.ollama(config, model));
-        }
-        if (config.geminiEnabled()) {
-            candidates.add(factory.gemini(config));
-        } else {
-            System.out.println("[bakeoff] LLM_BAKEOFF_GEMINI_API_KEY 없음: Gemini를 건너뛴다");
         }
         return candidates;
     }

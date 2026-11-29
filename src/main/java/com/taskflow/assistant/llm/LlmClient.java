@@ -9,8 +9,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class LlmClient {
 
-    private static final String GEMINI = "gemini";
-
     private final Map<String, LlmProvider> providers;
     private final LlmRoutingProperties routing;
 
@@ -31,9 +29,7 @@ public class LlmClient {
 
     public String modelId(LlmFeature feature) {
         LlmProvider provider = providerFor(feature);
-        return GEMINI.equals(provider.name())
-                ? provider.model(feature)
-                : provider.name() + ":" + provider.model(feature);
+        return provider.name() + ":" + provider.model(feature);
     }
 
     public String providerName(LlmFeature feature) {
