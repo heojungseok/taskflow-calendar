@@ -274,7 +274,30 @@ END $$;
 SQL
 }
 
+verify_latest() {
+    database="$1"
+    docker exec -i -e PGPASSWORD="$BOOTSTRAP_PASSWORD" "$POSTGRES_CONTAINER" \
+        psql --set=ON_ERROR_STOP=1 --username taskflow_bootstrap --dbname "$database" <<'SQL'
+DO $$
+BEGIN
+    IF (SELECT format_type(a.atttypid, a.atttypmod)
+            FROM pg_attribute a
+            WHERE a.attrelid = 'public.task_search_embeddings'::regclass AND a.attname = 'embedding')
+            IS DISTINCT FROM 'vector(768)' THEN
+        RAISE EXCEPTION 'task_search_embeddings.embedding is not vector(768)';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.task_search_embeddings'::regclass AND contype = 'f') THEN
+        RAISE EXCEPTION 'task_search_embeddings lost its task foreign key';
+    END IF;
+END $$;
+SQL
+}
+
 verify_v4 taskflow
+run_flyway taskflow migrate
+verify_latest taskflow
 
 docker exec -e PGPASSWORD="$BOOTSTRAP_PASSWORD" "$POSTGRES_CONTAINER" \
     createdb --username taskflow_bootstrap --owner taskflow_owner taskflow_restore
@@ -286,6 +309,9 @@ docker exec -i -e PGPASSWORD="$BOOTSTRAP_PASSWORD" "$POSTGRES_CONTAINER" \
     < "$V3_DUMP"
 run_flyway taskflow_restore -target=4 migrate
 verify_v4 taskflow_restore
+verify_restore_access taskflow_restore
+run_flyway taskflow_restore migrate
+verify_latest taskflow_restore
 verify_restore_access taskflow_restore
 
 PORT=$(docker port "$POSTGRES_CONTAINER" 5432/tcp | sed -n '1s/.*://p')
