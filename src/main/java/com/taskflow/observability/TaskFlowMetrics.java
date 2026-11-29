@@ -68,7 +68,7 @@ public class TaskFlowMetrics {
                 .increment();
     }
 
-    public <T> T observeGeminiCall(String feature, String provider, Supplier<T> call) {
+    public <T> T observeLlmCall(String feature, String provider, Supplier<T> call) {
         long startedAt = System.nanoTime();
         String outcome = "success";
         String errorCode = "none";

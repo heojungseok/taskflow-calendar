@@ -20,7 +20,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 실제 모델을 부르므로 EMBEDDING_BAKEOFF_ENABLED=true일 때만 돈다. Gemini 후보는 EMBEDDING_BAKEOFF_CANDIDATES로 고를 때만 쓴다.
+ * 실제 모델을 부르므로 EMBEDDING_BAKEOFF_ENABLED=true일 때만 돈다.
  * 결과: build/embedding-bakeoff/report.md
  */
 @EnabledIfEnvironmentVariable(named = "EMBEDDING_BAKEOFF_ENABLED", matches = "true")
@@ -35,8 +35,7 @@ class EmbeddingBakeoffTest {
     void compareCandidates() throws Exception {
         String ollamaBaseUrl = env("EMBEDDING_BAKEOFF_OLLAMA_BASE_URL", "http://localhost:11434");
         EmbeddingFixture fixture = EmbeddingFixture.load(objectMapper);
-        EmbeddingVectors vectors = new EmbeddingVectors(
-                objectMapper, OUT.resolve("cache"), ollamaBaseUrl, env("EMBEDDING_BAKEOFF_GEMINI_API_KEY", ""));
+        EmbeddingVectors vectors = new EmbeddingVectors(objectMapper, OUT.resolve("cache"), ollamaBaseUrl);
         String installed = installedOllamaModels(ollamaBaseUrl);
 
         List<String> documents =
@@ -63,18 +62,13 @@ class EmbeddingBakeoffTest {
                                 "EMBEDDING_BAKEOFF_MACHINE",
                                 System.getProperty("os.name") + " " + System.getProperty("os.arch"))));
         for (EmbeddingCandidate candidate : EmbeddingCandidate.select(System.getenv("EMBEDDING_BAKEOFF_CANDIDATES"))) {
-            if (!candidate.gemini() && !installed.contains("\"" + candidate.ollamaModel())) {
+            if (!installed.contains("\"" + candidate.ollamaModel())) {
                 report.skip(candidate, "Ollama에 모델이 없음(자동으로 받지 않는다)");
-                continue;
-            }
-            if (candidate.gemini()
-                    && env("EMBEDDING_BAKEOFF_GEMINI_API_KEY", "").isBlank()) {
-                report.skip(candidate, "EMBEDDING_BAKEOFF_GEMINI_API_KEY 없음");
                 continue;
             }
             System.out.println("[embedding-bakeoff] " + candidate.name());
             EmbeddingVectors.Timed timed = vectors.embed(candidate, documents, queryTexts);
-            if (!candidate.gemini() && latencyRounds > 0) {
+            if (latencyRounds > 0) {
                 report.latency(
                         candidate,
                         probe.measure(

@@ -7,7 +7,7 @@ import com.taskflow.assistant.llm.LlmJsonReader;
 import com.taskflow.assistant.llm.LlmRequest;
 import com.taskflow.assistant.llm.LlmResponse;
 import com.taskflow.assistant.search.*;
-import com.taskflow.assistant.search.GeminiSearchProperties;
+import com.taskflow.assistant.search.SearchProperties;
 import com.taskflow.assistant.search.exception.TaskSearchGenerationException;
 import com.taskflow.common.ErrorCode;
 import com.taskflow.observability.TaskFlowMetrics;
@@ -26,14 +26,14 @@ public class LlmTaskSearchIntentParser implements TaskSearchIntentParser {
 
     private static final Logger log = LoggerFactory.getLogger(LlmTaskSearchIntentParser.class);
 
-    private final GeminiSearchProperties properties;
+    private final SearchProperties properties;
     private final ObjectMapper objectMapper;
     private final TaskFlowMetrics metrics;
     private final LlmClient llmClient;
 
     @Override
     public SearchIntent parse(String query) {
-        return metrics.observeGeminiCall(
+        return metrics.observeLlmCall(
                 "search_intent", llmClient.providerName(LlmFeature.SEARCH_INTENT), () -> parseUnobserved(query));
     }
 

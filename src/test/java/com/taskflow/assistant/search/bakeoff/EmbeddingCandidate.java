@@ -5,14 +5,9 @@ import java.util.List;
 
 record EmbeddingCandidate(String name, String base, int dimensions, String queryPrefix, String documentPrefix) {
 
-    static final String GEMINI = "gemini";
-
     static final List<String> DEFAULT_NAMES = List.of("bge-m3", "qwen3-embedding-0.6b", "embeddinggemma");
 
     static final List<EmbeddingCandidate> ALL = List.of(
-            new EmbeddingCandidate("gemini-3072", GEMINI, 0, "", ""),
-            new EmbeddingCandidate("gemini-1536", GEMINI, 1536, "", ""),
-            new EmbeddingCandidate("gemini-768", GEMINI, 768, "", ""),
             new EmbeddingCandidate("bge-m3", "ollama:bge-m3", 0, "", ""),
             new EmbeddingCandidate(
                     "qwen3-embedding-0.6b",
@@ -26,10 +21,6 @@ record EmbeddingCandidate(String name, String base, int dimensions, String query
                     0,
                     "task: search result | query: ",
                     "title: none | text: "));
-
-    boolean gemini() {
-        return GEMINI.equals(base);
-    }
 
     String ollamaModel() {
         return base.substring("ollama:".length());

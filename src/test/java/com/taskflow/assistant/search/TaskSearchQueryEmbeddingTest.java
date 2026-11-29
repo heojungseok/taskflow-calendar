@@ -52,7 +52,7 @@ class TaskSearchQueryEmbeddingTest extends EmbeddingFlowTestSupport {
         List<EmbeddingCall> requestCalls =
                 calls.stream().filter(call -> call.thread() == requestThread).toList();
         assertThat(requestCalls).singleElement().satisfies(call -> {
-            assertThat(call.inputs()).containsExactly(QUERY);
+            assertThat(call.inputs()).containsExactly("task: search result | query: " + QUERY);
             assertThat(call.transactionActive()).isFalse();
             assertThat(call.connectionBound()).isFalse();
         });

@@ -6,8 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.taskflow.assistant.llm.FakeLlmProvider;
 import com.taskflow.assistant.llm.LlmCallException;
 import com.taskflow.assistant.llm.LlmResponse;
-import com.taskflow.assistant.search.GeminiSearchProperties;
 import com.taskflow.assistant.search.SearchIntent;
+import com.taskflow.assistant.search.SearchProperties;
 import com.taskflow.assistant.search.SearchTargetType;
 import com.taskflow.assistant.search.exception.TaskSearchGenerationException;
 import com.taskflow.common.ErrorCode;
@@ -23,7 +23,7 @@ class LlmTaskSearchIntentParserTest {
     private final FakeLlmProvider provider = FakeLlmProvider.returning("{\"target\":\"task\"}\n```");
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final LlmTaskSearchIntentParser parser = new LlmTaskSearchIntentParser(
-            new GeminiSearchProperties(), new ObjectMapper(), new TaskFlowMetrics(registry), provider.client());
+            new SearchProperties(), new ObjectMapper(), new TaskFlowMetrics(registry), provider.client());
 
     @Test
     @DisplayName("응답 텍스트를 JSON으로 읽어 검색 의도로 정규화하고 search_intent 지표를 남긴다")
@@ -32,7 +32,7 @@ class LlmTaskSearchIntentParserTest {
 
         assertThat(intent.getTargetType()).isEqualTo(SearchTargetType.TASK);
         assertThat(registry.get("gemini_calls_total")
-                        .tags("feature", "search_intent", "provider", "gemini")
+                        .tags("feature", "search_intent", "provider", "ollama")
                         .tag("outcome", "success")
                         .counter()
                         .count())

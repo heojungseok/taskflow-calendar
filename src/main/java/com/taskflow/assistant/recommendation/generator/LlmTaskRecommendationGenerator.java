@@ -6,7 +6,7 @@ import com.taskflow.assistant.llm.LlmFeature;
 import com.taskflow.assistant.llm.LlmJsonReader;
 import com.taskflow.assistant.llm.LlmRequest;
 import com.taskflow.assistant.llm.LlmResponse;
-import com.taskflow.assistant.recommendation.GeminiRecommendationProperties;
+import com.taskflow.assistant.recommendation.RecommendationGenerationProperties;
 import com.taskflow.assistant.recommendation.exception.TaskRecommendationGenerationException;
 import com.taskflow.calendarsync.outbox.TaskSyncSnapshot;
 import com.taskflow.common.ErrorCode;
@@ -31,7 +31,7 @@ import tools.jackson.databind.ObjectMapper;
 @RequiredArgsConstructor
 public class LlmTaskRecommendationGenerator implements TaskRecommendationGenerator {
 
-    private final GeminiRecommendationProperties properties;
+    private final RecommendationGenerationProperties properties;
     private final ObjectMapper objectMapper;
     private final TaskFlowMetrics metrics;
     private final LlmClient llmClient;
@@ -41,7 +41,7 @@ public class LlmTaskRecommendationGenerator implements TaskRecommendationGenerat
     @Override
     public TaskRecommendationGenerationResult generate(
             Project project, List<TaskSyncSnapshot> candidates, int recommendationCount, LocalDate today) {
-        return metrics.observeGeminiCall(
+        return metrics.observeLlmCall(
                 "recommendation",
                 llmClient.providerName(LlmFeature.RECOMMENDATION),
                 () -> generateUnobserved(project, candidates, recommendationCount, today));
@@ -63,17 +63,17 @@ public class LlmTaskRecommendationGenerator implements TaskRecommendationGenerat
             response = llmClient.generate(request);
         } catch (LlmCallException e) {
             log.warn(
-                    "Gemini task recommendation request failed. statusCode={}, errorCode={}, latencyMs={}",
+                    "LLM task recommendation request failed. statusCode={}, errorCode={}, latencyMs={}",
                     e.getStatusCode(),
                     e.getErrorCode().getCode(),
                     e.getLatencyMs());
             throw new TaskRecommendationGenerationException(
-                    e.getErrorCode(), "Gemini recommendation request failed: " + e.getMessage());
+                    e.getErrorCode(), "LLM recommendation request failed: " + e.getMessage());
         }
         long latencyMs = System.currentTimeMillis() - startedAt;
 
         log.info(
-                "Gemini task recommendation request succeeded. projectId={}, model={}, latencyMs={}, requestBodyLength={}, candidateCount={}, recommendationCount={}, promptTokens={}, candidateTokens={}, totalTokens={}",
+                "LLM task recommendation request succeeded. projectId={}, model={}, latencyMs={}, requestBodyLength={}, candidateCount={}, recommendationCount={}, promptTokens={}, candidateTokens={}, totalTokens={}",
                 project.getId(),
                 response.model(),
                 latencyMs,
@@ -152,7 +152,7 @@ public class LlmTaskRecommendationGenerator implements TaskRecommendationGenerat
             LlmResponse response, List<TaskSyncSnapshot> candidates, int recommendationCount) {
         if (response.text() == null || response.text().isBlank()) {
             throw new TaskRecommendationGenerationException(
-                    ErrorCode.LLM_INVALID_RESPONSE, "Gemini recommendation response did not contain text");
+                    ErrorCode.LLM_INVALID_RESPONSE, "LLM recommendation response did not contain text");
         }
 
         JsonNode payload;
@@ -160,13 +160,13 @@ public class LlmTaskRecommendationGenerator implements TaskRecommendationGenerat
             payload = new LlmJsonReader(objectMapper).read(response.text());
         } catch (JacksonException e) {
             throw new TaskRecommendationGenerationException(
-                    ErrorCode.LLM_INVALID_RESPONSE, "Gemini recommendation payload was not valid JSON");
+                    ErrorCode.LLM_INVALID_RESPONSE, "LLM recommendation payload was not valid JSON");
         }
 
         JsonNode itemsNode = payload.path("items");
         if (!itemsNode.isArray()) {
             throw new TaskRecommendationGenerationException(
-                    ErrorCode.LLM_INVALID_RESPONSE, "Gemini recommendation payload did not contain items array");
+                    ErrorCode.LLM_INVALID_RESPONSE, "LLM recommendation payload did not contain items array");
         }
 
         Set<Long> allowedTaskIds = new LinkedHashSet<>();
@@ -198,7 +198,7 @@ public class LlmTaskRecommendationGenerator implements TaskRecommendationGenerat
         if (recommendationCount > 0 && items.isEmpty()) {
             throw new TaskRecommendationGenerationException(
                     ErrorCode.LLM_INVALID_RESPONSE,
-                    "Gemini recommendation payload did not contain valid recommendation items");
+                    "LLM recommendation payload did not contain valid recommendation items");
         }
 
         if (items.size() > recommendationCount) {

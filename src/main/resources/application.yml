@@ -86,35 +86,6 @@ google:
     authorization-uri: https://accounts.google.com/o/oauth2/v2/auth
     token-uri: https://oauth2.googleapis.com/token
 
-gemini:
-  summary:
-    api-key: ${GEMINI_SUMMARY_API_KEY:}
-    model: ${GEMINI_SUMMARY_MODEL:gemini-3.5-flash-lite}
-    base-url: https://generativelanguage.googleapis.com/v1beta
-    timeout-seconds: 20
-    temperature: ${GEMINI_SUMMARY_TEMPERATURE:1.0}
-    top-k: ${GEMINI_SUMMARY_TOP_K:20}
-    top-p: ${GEMINI_SUMMARY_TOP_P:0.8}
-  recommendation:
-    api-key: ${GEMINI_RECOMMENDATION_API_KEY:}
-    model: ${GEMINI_RECOMMENDATION_MODEL:gemini-3.5-flash-lite}
-    base-url: https://generativelanguage.googleapis.com/v1beta
-    timeout-seconds: 20
-    temperature: 0.2
-  search:
-    api-key: ${GEMINI_SEARCH_API_KEY:}
-    model: ${GEMINI_SEARCH_MODEL:gemini-3.5-flash-lite}
-    embedding-model: ${GEMINI_SEARCH_EMBEDDING_MODEL:gemini-embedding-001}
-    base-url: https://generativelanguage.googleapis.com/v1beta
-    timeout-seconds: 20
-    temperature: 0.2
-    semantic-enabled: ${GEMINI_SEARCH_SEMANTIC_ENABLED:true}
-    embedding-dimensions: ${GEMINI_SEARCH_EMBEDDING_DIMENSIONS:3072}
-    lexical-candidate-limit: ${GEMINI_SEARCH_LEXICAL_CANDIDATE_LIMIT:50}
-    semantic-candidate-limit: ${GEMINI_SEARCH_SEMANTIC_CANDIDATE_LIMIT:50}
-    embedding-batch-size: ${GEMINI_SEARCH_EMBEDDING_BATCH_SIZE:16}
-    schema-management-enabled: ${SEARCH_SCHEMA_MANAGEMENT_ENABLED:false}
-
 app:
   frontend:
     # OAuth 완료 뒤 token 없는 callback으로 돌아가는 곳
@@ -138,10 +109,25 @@ summary:
 
 llm:
   provider:
-    weekly-summary: ${LLM_WEEKLY_SUMMARY_PROVIDER:gemini}
-    recommendation: ${LLM_RECOMMENDATION_PROVIDER:gemini}
-    search-intent: ${LLM_SEARCH_INTENT_PROVIDER:gemini}
+    weekly-summary: ${LLM_WEEKLY_SUMMARY_PROVIDER:ollama}
+    recommendation: ${LLM_RECOMMENDATION_PROVIDER:ollama}
+    search-intent: ${LLM_SEARCH_INTENT_PROVIDER:ollama}
+  summary:
+    temperature: 1.0
+    top-k: 20
+    top-p: 0.8
+  recommendation:
+    temperature: 0.2
+  search:
+    temperature: 0.2
+    semantic-enabled: ${SEARCH_SEMANTIC_ENABLED:true}
+    embedding-dimensions: ${SEARCH_EMBEDDING_DIMENSIONS:768}
+    lexical-candidate-limit: ${SEARCH_LEXICAL_CANDIDATE_LIMIT:50}
+    semantic-candidate-limit: ${SEARCH_SEMANTIC_CANDIDATE_LIMIT:50}
+    embedding-batch-size: ${SEARCH_EMBEDDING_BATCH_SIZE:16}
+    schema-management-enabled: ${SEARCH_SCHEMA_MANAGEMENT_ENABLED:false}
   ollama:
+    embedding-model: ${OLLAMA_EMBEDDING_MODEL:embeddinggemma}
     base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
     model: ${OLLAMA_MODEL:hf.co/unsloth/gemma-4-E2B-it-GGUF:Q4_K_M}
     keep-alive: ${OLLAMA_KEEP_ALIVE:10m}

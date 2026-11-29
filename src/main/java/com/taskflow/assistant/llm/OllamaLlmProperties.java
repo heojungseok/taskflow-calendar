@@ -11,6 +11,7 @@ public class OllamaLlmProperties {
 
     private String baseUrl;
     private String model;
+    private String embeddingModel = "embeddinggemma";
     private String keepAlive;
     private Integer numCtx;
     private int timeoutSeconds = 60;

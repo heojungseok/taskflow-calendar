@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.taskflow.assistant.llm.LlmFeature;
 import com.taskflow.assistant.llm.LlmRequest;
-import com.taskflow.assistant.search.GeminiSearchProperties;
+import com.taskflow.assistant.search.SearchProperties;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -20,13 +20,13 @@ import tools.jackson.databind.ObjectMapper;
 class SearchIntentRequestTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final LlmRequest request = SearchIntentRequest.build(new GeminiSearchProperties(), "이번 주 배포");
+    private final LlmRequest request = SearchIntentRequest.build(new SearchProperties(), "이번 주 배포");
     private final JsonNode schema = objectMapper.valueToTree(request.responseSchema());
 
     @Test
     @DisplayName("검색 의도 요청은 기능, 온도, 시스템 지시, 질의가 담긴 프롬프트, 스키마를 담는다")
     void buildsSearchIntentRequest() {
-        GeminiSearchProperties properties = new GeminiSearchProperties();
+        SearchProperties properties = new SearchProperties();
 
         assertThat(request.feature()).isEqualTo(LlmFeature.SEARCH_INTENT);
         assertThat(request.temperature()).isEqualTo(properties.getTemperature());

@@ -1,18 +1,16 @@
 package com.taskflow.assistant.llm.bakeoff;
 
-import com.taskflow.assistant.llm.GeminiLlmProvider;
-import com.taskflow.assistant.llm.GeminiProperties;
 import com.taskflow.assistant.llm.LlmClient;
 import com.taskflow.assistant.llm.LlmFeature;
 import com.taskflow.assistant.llm.LlmProvider;
 import com.taskflow.assistant.llm.LlmRoutingProperties;
 import com.taskflow.assistant.llm.OllamaLlmProperties;
 import com.taskflow.assistant.llm.OllamaLlmProvider;
-import com.taskflow.assistant.recommendation.GeminiRecommendationProperties;
+import com.taskflow.assistant.recommendation.RecommendationGenerationProperties;
 import com.taskflow.assistant.recommendation.generator.LlmTaskRecommendationGenerator;
-import com.taskflow.assistant.search.GeminiSearchProperties;
+import com.taskflow.assistant.search.SearchProperties;
 import com.taskflow.assistant.search.generator.LlmTaskSearchIntentParser;
-import com.taskflow.assistant.summary.GeminiSummaryProperties;
+import com.taskflow.assistant.summary.SummaryGenerationProperties;
 import com.taskflow.assistant.summary.generator.LlmWeeklySummaryGenerator;
 import com.taskflow.common.TimeZones;
 import com.taskflow.observability.TaskFlowMetrics;
@@ -46,19 +44,8 @@ final class CandidateFactory {
         properties.setTimeoutSeconds(OLLAMA_TIMEOUT_SECONDS);
         properties.setSearchIntentTimeoutSeconds(OLLAMA_TIMEOUT_SECONDS);
         LlmProvider provider = new OllamaLlmProvider(properties, objectMapper);
-        Generators generators = generators(provider, new FeatureProperties(null, null));
+        Generators generators = generators(provider, new FeatureProperties());
         return new Candidate("ollama:" + model, "ollama", model, generators);
-    }
-
-    Candidate gemini(BakeoffConfig config) {
-        FeatureProperties properties = new FeatureProperties(config.geminiApiKey(), config.geminiModel());
-        Map<LlmFeature, GeminiProperties> settings = new EnumMap<>(LlmFeature.class);
-        settings.put(LlmFeature.WEEKLY_SUMMARY, properties.summary());
-        settings.put(LlmFeature.RECOMMENDATION, properties.recommendation());
-        settings.put(LlmFeature.SEARCH_INTENT, properties.search());
-        LlmProvider provider = new GeminiLlmProvider(settings, objectMapper);
-        return new Candidate(
-                "gemini:" + config.geminiModel(), "gemini", config.geminiModel(), generators(provider, properties));
     }
 
     private Generators generators(LlmProvider provider, FeatureProperties properties) {
@@ -77,43 +64,32 @@ final class CandidateFactory {
     }
 
     private record FeatureProperties(
-            GeminiSummaryProperties summary,
-            GeminiRecommendationProperties recommendation,
-            GeminiSearchProperties search) {
+            SummaryGenerationProperties summary,
+            RecommendationGenerationProperties recommendation,
+            SearchProperties search) {
 
-        FeatureProperties(String apiKey, String model) {
-            this(summaryDefaults(apiKey, model), recommendationDefaults(apiKey, model), searchDefaults(apiKey, model));
+        FeatureProperties() {
+            this(summaryDefaults(), recommendationDefaults(), searchDefaults());
         }
 
-        private static GeminiSummaryProperties summaryDefaults(String apiKey, String model) {
-            GeminiSummaryProperties properties = new GeminiSummaryProperties();
-            apply(properties, apiKey, model, 1.0);
+        private static SummaryGenerationProperties summaryDefaults() {
+            SummaryGenerationProperties properties = new SummaryGenerationProperties();
+            properties.setTemperature(1.0);
             properties.setTopK(20);
             properties.setTopP(0.8);
             return properties;
         }
 
-        private static GeminiRecommendationProperties recommendationDefaults(String apiKey, String model) {
-            GeminiRecommendationProperties properties = new GeminiRecommendationProperties();
-            apply(properties, apiKey, model, 0.2);
+        private static RecommendationGenerationProperties recommendationDefaults() {
+            RecommendationGenerationProperties properties = new RecommendationGenerationProperties();
+            properties.setTemperature(0.2);
             return properties;
         }
 
-        private static GeminiSearchProperties searchDefaults(String apiKey, String model) {
-            GeminiSearchProperties properties = new GeminiSearchProperties();
-            apply(properties, apiKey, model, 0.2);
+        private static SearchProperties searchDefaults() {
+            SearchProperties properties = new SearchProperties();
+            properties.setTemperature(0.2);
             return properties;
-        }
-
-        private static void apply(GeminiProperties properties, String apiKey, String model, double temperature) {
-            if (apiKey != null) {
-                properties.setApiKey(apiKey);
-            }
-            if (model != null) {
-                properties.setModel(model);
-            }
-            properties.setTemperature(temperature);
-            properties.setTimeoutSeconds(20);
         }
     }
 }

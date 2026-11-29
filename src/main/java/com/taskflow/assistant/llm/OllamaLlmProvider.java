@@ -1,21 +1,13 @@
 package com.taskflow.assistant.llm;
 
 import com.taskflow.common.ErrorCode;
-import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
-import java.time.Duration;
 import org.springframework.ai.ollama.OllamaChatModel;
-import org.springframework.ai.ollama.api.OllamaApi;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.web.client.DefaultResponseErrorHandler;
-import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.ObjectMapper;
 
 public class OllamaLlmProvider implements LlmProvider {
-
-    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
 
     private final OllamaLlmProperties properties;
     private final ObjectMapper objectMapper;
@@ -91,17 +83,8 @@ public class OllamaLlmProvider implements LlmProvider {
     }
 
     private OllamaChatModel createModel(int timeoutSeconds) {
-        HttpClient httpClient =
-                HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
-        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));
-        OllamaApi api = OllamaApi.builder()
-                .baseUrl(properties.getBaseUrl())
-                .restClientBuilder(RestClient.builder().requestFactory(requestFactory))
-                .responseErrorHandler(new DefaultResponseErrorHandler())
-                .build();
         return OllamaChatModel.builder()
-                .ollamaApi(api)
+                .ollamaApi(OllamaClients.api(properties, timeoutSeconds))
                 .retryTemplate(NoRetry.template())
                 .build();
     }

@@ -39,7 +39,7 @@ public class FakeLlmProvider implements LlmProvider {
 
     @Override
     public String name() {
-        return "gemini";
+        return "ollama";
     }
 
     @Override

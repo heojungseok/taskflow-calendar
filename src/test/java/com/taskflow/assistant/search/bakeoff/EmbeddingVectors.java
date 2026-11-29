@@ -1,7 +1,5 @@
 package com.taskflow.assistant.search.bakeoff;
 
-import com.taskflow.assistant.llm.GeminiEmbeddingModel;
-import com.taskflow.assistant.search.GeminiSearchProperties;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -32,13 +30,11 @@ final class EmbeddingVectors {
     private final ObjectMapper objectMapper;
     private final Path cacheDir;
     private final String ollamaBaseUrl;
-    private final String geminiApiKey;
 
-    EmbeddingVectors(ObjectMapper objectMapper, Path cacheDir, String ollamaBaseUrl, String geminiApiKey) {
+    EmbeddingVectors(ObjectMapper objectMapper, Path cacheDir, String ollamaBaseUrl) {
         this.objectMapper = objectMapper;
         this.cacheDir = cacheDir;
         this.ollamaBaseUrl = ollamaBaseUrl.replaceAll("/+$", "");
-        this.geminiApiKey = geminiApiKey;
     }
 
     record Timed(Map<String, float[]> vectors, List<Long> queryMillis, long documentMillis) {}
@@ -78,9 +74,6 @@ final class EmbeddingVectors {
     }
 
     void unload(EmbeddingCandidate candidate) {
-        if (candidate.gemini()) {
-            return;
-        }
         String body = "{\"model\":\"" + candidate.ollamaModel() + "\",\"input\":[],\"keep_alive\":0}";
         try {
             HttpClient.newHttpClient()
@@ -99,14 +92,6 @@ final class EmbeddingVectors {
     }
 
     EmbeddingModel model(EmbeddingCandidate candidate) {
-        if (candidate.gemini()) {
-            if (geminiApiKey.isBlank()) {
-                throw new IllegalStateException("EMBEDDING_BAKEOFF_GEMINI_API_KEY is required for " + candidate.name());
-            }
-            GeminiSearchProperties properties = new GeminiSearchProperties();
-            properties.setApiKey(geminiApiKey);
-            return new GeminiEmbeddingModel(properties, properties.getEmbeddingModel(), objectMapper);
-        }
         return OllamaEmbeddingModel.builder()
                 .ollamaApi(OllamaApi.builder().baseUrl(ollamaBaseUrl).build())
                 .options(OllamaEmbeddingOptions.builder()

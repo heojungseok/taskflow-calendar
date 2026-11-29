@@ -3,7 +3,7 @@ package com.taskflow.assistant.search.generator;
 import com.taskflow.assistant.llm.LlmFeature;
 import com.taskflow.assistant.llm.LlmRequest;
 import com.taskflow.assistant.search.*;
-import com.taskflow.assistant.search.GeminiSearchProperties;
+import com.taskflow.assistant.search.SearchProperties;
 import java.util.*;
 
 /** 검색 의도 파싱용 LLM 요청: 시스템 지시, 예시가 담긴 사용자 프롬프트, 응답 스키마. */
@@ -11,7 +11,7 @@ final class SearchIntentRequest {
 
     private SearchIntentRequest() {}
 
-    static LlmRequest build(GeminiSearchProperties properties, String query) {
+    static LlmRequest build(SearchProperties properties, String query) {
         return new LlmRequest(
                 LlmFeature.SEARCH_INTENT,
                 systemInstruction(),

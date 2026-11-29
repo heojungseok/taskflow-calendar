@@ -20,7 +20,7 @@ import org.springframework.ai.embedding.EmbeddingResponse;
 
 class TaskSearchEmbeddingResponseTest {
 
-    private final GeminiSearchProperties properties = new GeminiSearchProperties();
+    private final SearchProperties properties = new SearchProperties();
     private final TaskSearchEmbeddingService service = new TaskSearchEmbeddingService(
             properties, null, null, null, new TaskFlowMetrics(new SimpleMeterRegistry()), null, null, null);
 

@@ -4,7 +4,7 @@ import com.taskflow.assistant.llm.LlmCallException;
 import com.taskflow.assistant.llm.LlmClient;
 import com.taskflow.assistant.llm.LlmFeature;
 import com.taskflow.assistant.llm.LlmResponse;
-import com.taskflow.assistant.summary.GeminiSummaryProperties;
+import com.taskflow.assistant.summary.SummaryGenerationProperties;
 import com.taskflow.assistant.summary.dto.WeeklySummarySectionsResult;
 import com.taskflow.assistant.summary.exception.WeeklySummaryGenerationException;
 import com.taskflow.calendarsync.outbox.TaskSyncSnapshot;
@@ -21,7 +21,7 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 public class LlmWeeklySummaryGenerator implements WeeklySummaryGenerator {
 
-    private final GeminiSummaryProperties properties;
+    private final SummaryGenerationProperties properties;
     private final TaskFlowMetrics metrics;
     private final LlmClient llmClient;
 
@@ -29,7 +29,7 @@ public class LlmWeeklySummaryGenerator implements WeeklySummaryGenerator {
     private final WeeklySummaryResponseFormat responseFormat;
 
     public LlmWeeklySummaryGenerator(
-            GeminiSummaryProperties properties,
+            SummaryGenerationProperties properties,
             ObjectMapper objectMapper,
             TaskFlowMetrics metrics,
             Clock clock,
@@ -69,7 +69,7 @@ public class LlmWeeklySummaryGenerator implements WeeklySummaryGenerator {
             int unsyncedTotalTaskCount,
             LocalDate weekStart,
             LocalDate weekEnd) {
-        return metrics.observeGeminiCall(
+        return metrics.observeLlmCall(
                 "weekly_summary",
                 llmClient.providerName(LlmFeature.WEEKLY_SUMMARY),
                 () -> generateUnobserved(
@@ -113,7 +113,7 @@ public class LlmWeeklySummaryGenerator implements WeeklySummaryGenerator {
     private WeeklySummaryGenerationException upstreamFailure(
             Project project, LocalDate weekStart, LocalDate weekEnd, LlmCallException e, PromptMetrics metrics) {
         log.warn(
-                "Gemini summary request failed. projectId={}, model={}, weekStart={}, weekEnd={}, cacheStatus=LIVE, statusCode={}, errorCode={}, latencyMs={}, temperature={}, topK={}, topP={}, requestBodyLength={}, promptInputFingerprint={}, syncedIncludedTasks={}, unsyncedIncludedTasks={}, syncedDescBriefChars={}, unsyncedDescBriefChars={}, classificationSource={}, retryAfter={}, upstreamStatus={}, upstreamReasonHints={}, message={}",
+                "LLM summary request failed. projectId={}, model={}, weekStart={}, weekEnd={}, cacheStatus=LIVE, statusCode={}, errorCode={}, latencyMs={}, temperature={}, topK={}, topP={}, requestBodyLength={}, promptInputFingerprint={}, syncedIncludedTasks={}, unsyncedIncludedTasks={}, syncedDescBriefChars={}, unsyncedDescBriefChars={}, classificationSource={}, retryAfter={}, upstreamStatus={}, upstreamReasonHints={}, message={}",
                 project.getId(),
                 llmClient.modelId(LlmFeature.WEEKLY_SUMMARY),
                 weekStart,
@@ -153,7 +153,7 @@ public class LlmWeeklySummaryGenerator implements WeeklySummaryGenerator {
             PromptMetrics metrics,
             LlmResponse response) {
         log.info(
-                "Gemini summary request succeeded. projectId={}, model={}, weekStart={}, weekEnd={}, cacheStatus=LIVE, latencyMs={}, temperature={}, topK={}, topP={}, requestBodyLength={}, promptInputFingerprint={}, syncedIncludedTasks={}, unsyncedIncludedTasks={}, syncedDescBriefChars={}, unsyncedDescBriefChars={}, promptTokens={}, candidateTokens={}, totalTokens={}",
+                "LLM summary request succeeded. projectId={}, model={}, weekStart={}, weekEnd={}, cacheStatus=LIVE, latencyMs={}, temperature={}, topK={}, topP={}, requestBodyLength={}, promptInputFingerprint={}, syncedIncludedTasks={}, unsyncedIncludedTasks={}, syncedDescBriefChars={}, unsyncedDescBriefChars={}, promptTokens={}, candidateTokens={}, totalTokens={}",
                 project.getId(),
                 response.model(),
                 weekStart,

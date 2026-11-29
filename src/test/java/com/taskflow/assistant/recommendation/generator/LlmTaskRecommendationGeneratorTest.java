@@ -7,7 +7,7 @@ import com.taskflow.assistant.llm.FakeLlmProvider;
 import com.taskflow.assistant.llm.LlmCallException;
 import com.taskflow.assistant.llm.LlmFeature;
 import com.taskflow.assistant.llm.LlmRequest;
-import com.taskflow.assistant.recommendation.GeminiRecommendationProperties;
+import com.taskflow.assistant.recommendation.RecommendationGenerationProperties;
 import com.taskflow.assistant.recommendation.exception.TaskRecommendationGenerationException;
 import com.taskflow.common.ErrorCode;
 import com.taskflow.observability.TaskFlowMetrics;
@@ -24,7 +24,7 @@ class LlmTaskRecommendationGeneratorTest {
     private static final LocalDate TODAY = LocalDate.of(2026, 11, 25);
 
     private final FakeLlmProvider provider = FakeLlmProvider.returning("{}");
-    private final GeminiRecommendationProperties properties = new GeminiRecommendationProperties();
+    private final RecommendationGenerationProperties properties = new RecommendationGenerationProperties();
     private final LlmTaskRecommendationGenerator generator = new LlmTaskRecommendationGenerator(
             properties, new ObjectMapper(), new TaskFlowMetrics(new SimpleMeterRegistry()), provider.client());
 

@@ -31,7 +31,10 @@ public class TaskSearchEmbeddingService {
 
     private static final Logger log = LoggerFactory.getLogger(TaskSearchEmbeddingService.class);
 
-    private final GeminiSearchProperties properties;
+    static final String QUERY_PREFIX = "task: search result | query: ";
+    static final String DOCUMENT_PREFIX = "title: none | text: ";
+
+    private final SearchProperties properties;
     private final TaskSearchEmbeddingStore embeddingStore;
     private final TaskRepository taskRepository;
     private final UserRepository userRepository;
@@ -47,11 +50,6 @@ public class TaskSearchEmbeddingService {
     public SemanticSearchStatus semanticStatus() {
         if (!properties.isSemanticEnabled()) {
             return SemanticSearchStatus.DISABLED;
-        }
-        // 켜뒀는데 키가 없으면 껐다고 하면 안 된다. 오설정을 의도로 위장하는 것이고,
-        // DISABLED는 화면에 아무 표시도 안 하므로 그대로 조용한 실패가 된다.
-        if (properties.getApiKey() == null || properties.getApiKey().isBlank()) {
-            return SemanticSearchStatus.UNAVAILABLE;
         }
         return embeddingStore.isAvailable() ? SemanticSearchStatus.READY : SemanticSearchStatus.UNAVAILABLE;
     }
@@ -83,8 +81,9 @@ public class TaskSearchEmbeddingService {
         int batchSize = Math.max(1, properties.getEmbeddingBatchSize());
         for (int i = 0; i < staleDocuments.size(); i += batchSize) {
             List<TaskDocument> batch = staleDocuments.subList(i, Math.min(i + batchSize, staleDocuments.size()));
-            List<List<Double>> vectors = embedDocuments(
-                    batch.stream().map(document -> document.sourceText).collect(Collectors.toList()));
+            List<List<Double>> vectors = embedDocuments(batch.stream()
+                    .map(document -> DOCUMENT_PREFIX + document.sourceText)
+                    .collect(Collectors.toList()));
             for (int index = 0; index < batch.size() && index < vectors.size(); index++) {
                 TaskDocument document = batch.get(index);
                 embeddingStore.upsert(document.taskId, document.sourceText, document.textHash, vectors.get(index));
@@ -148,7 +147,7 @@ public class TaskSearchEmbeddingService {
         if (status != SemanticSearchStatus.READY) {
             return new SemanticQuery(List.of(), status);
         }
-        List<List<Double>> vectors = embedDocuments(List.of(rawQuery));
+        List<List<Double>> vectors = embedDocuments(List.of(QUERY_PREFIX + rawQuery));
         if (vectors.isEmpty()) {
             return new SemanticQuery(List.of(), SemanticSearchStatus.UNAVAILABLE);
         }
@@ -180,7 +179,7 @@ public class TaskSearchEmbeddingService {
         }
 
         try {
-            return metrics.observeGeminiCall("embedding", "gemini", () -> requestEmbeddings(documents));
+            return metrics.observeLlmCall("embedding", "ollama", () -> requestEmbeddings(documents));
         } catch (TaskSearchGenerationException e) {
             log.warn(
                     "Task search embedding request failed. errorCode={}",
@@ -194,7 +193,7 @@ public class TaskSearchEmbeddingService {
             return toVectors(embeddingModel.call(new EmbeddingRequest(documents, null)), documents.size());
         } catch (LlmCallException e) {
             throw new TaskSearchGenerationException(
-                    e.getErrorCode(), "Gemini embedding request failed: " + e.getMessage());
+                    e.getErrorCode(), "LLM embedding request failed: " + e.getMessage());
         }
     }
 
@@ -221,7 +220,7 @@ public class TaskSearchEmbeddingService {
 
     private TaskSearchGenerationException invalidEmbeddingResponse() {
         return new TaskSearchGenerationException(
-                ErrorCode.LLM_INVALID_RESPONSE, "Gemini embedding response was incomplete");
+                ErrorCode.LLM_INVALID_RESPONSE, "LLM embedding response was incomplete");
     }
 
     private TaskDocument toDocument(Task task) {

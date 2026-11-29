@@ -13,14 +13,5 @@ class EmbeddingCandidateTest {
         assertThat(EmbeddingCandidate.select(null))
                 .extracting(EmbeddingCandidate::name)
                 .containsExactly("bge-m3", "qwen3-embedding-0.6b", "embeddinggemma");
-        assertThat(EmbeddingCandidate.select("")).noneMatch(EmbeddingCandidate::gemini);
-    }
-
-    @Test
-    @DisplayName("Gemini 후보는 이름으로 고를 때만 들어간다")
-    void geminiOnlyWhenNamed() {
-        assertThat(EmbeddingCandidate.select("gemini-3072, bge-m3"))
-                .extracting(EmbeddingCandidate::name)
-                .containsExactly("gemini-3072", "bge-m3");
     }
 }

@@ -17,9 +17,9 @@ class TaskFlowMetricsTest {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         TaskFlowMetrics metrics = new TaskFlowMetrics(registry);
 
-        assertThat(metrics.observeGeminiCall("weekly_summary", "gemini", () -> "ok"))
+        assertThat(metrics.observeLlmCall("weekly_summary", "gemini", () -> "ok"))
                 .isEqualTo("ok");
-        assertThatThrownBy(() -> metrics.observeGeminiCall("embedding", "ollama", () -> {
+        assertThatThrownBy(() -> metrics.observeLlmCall("embedding", "ollama", () -> {
                     throw new TaskSearchGenerationException(ErrorCode.LLM_QUOTA_EXHAUSTED, "quota");
                 }))
                 .isInstanceOf(TaskSearchGenerationException.class);

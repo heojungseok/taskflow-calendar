@@ -17,57 +17,56 @@ class LlmClientTest {
     @Test
     @DisplayName("기능별 설정이 고른 제공자로 보낸다")
     void routesByFeature() {
-        RecordingProvider gemini = new RecordingProvider("gemini");
+        RecordingProvider other = new RecordingProvider("other");
         RecordingProvider ollama = new RecordingProvider("ollama");
         LlmClient client = new LlmClient(
-                List.of(gemini, ollama), new LlmRoutingProperties(Map.of(LlmFeature.WEEKLY_SUMMARY, "ollama")));
+                List.of(other, ollama), new LlmRoutingProperties(Map.of(LlmFeature.WEEKLY_SUMMARY, "ollama")));
 
         LlmResponse response = client.generate(SUMMARY);
 
         assertThat(response.model()).isEqualTo("ollama-model");
         assertThat(ollama.requests).containsExactly(SUMMARY);
-        assertThat(gemini.requests).isEmpty();
+        assertThat(other.requests).isEmpty();
     }
 
     @Test
-    @DisplayName("설정이 없는 기능은 gemini로 보낸다")
-    void defaultsToGemini() {
-        RecordingProvider gemini = new RecordingProvider("gemini");
-        LlmClient client =
-                new LlmClient(List.of(gemini, new RecordingProvider("ollama")), new LlmRoutingProperties(Map.of()));
+    @DisplayName("설정이 없는 기능은 ollama로 보낸다")
+    void defaultsToOllama() {
+        RecordingProvider ollama = new RecordingProvider("ollama");
+        LlmClient client = new LlmClient(List.of(ollama), new LlmRoutingProperties(Map.of()));
 
         client.generate(SUMMARY);
 
-        assertThat(gemini.requests).containsExactly(SUMMARY);
+        assertThat(ollama.requests).containsExactly(SUMMARY);
     }
 
     @Test
-    @DisplayName("기능이 지금 쓰는 제공자와 모델을 캐시 키용 이름으로 알려 준다(gemini는 모델 이름만)")
+    @DisplayName("기능이 지금 쓰는 제공자와 모델을 캐시 키용 이름으로 알려 준다")
     void modelIdFollowsRoute() {
         LlmClient client = new LlmClient(
-                List.of(new RecordingProvider("gemini"), new RecordingProvider("ollama")),
-                new LlmRoutingProperties(Map.of(LlmFeature.WEEKLY_SUMMARY, "ollama")));
+                List.of(new RecordingProvider("other"), new RecordingProvider("ollama")),
+                new LlmRoutingProperties(Map.of(LlmFeature.RECOMMENDATION, "other")));
 
         assertThat(client.modelId(LlmFeature.WEEKLY_SUMMARY)).isEqualTo("ollama:ollama-model");
-        assertThat(client.modelId(LlmFeature.RECOMMENDATION)).isEqualTo("gemini-model");
+        assertThat(client.modelId(LlmFeature.RECOMMENDATION)).isEqualTo("other:other-model");
     }
 
     @Test
     @DisplayName("기능이 지금 쓰는 제공자 이름을 알려 준다")
     void providerNameFollowsRoute() {
         LlmClient client = new LlmClient(
-                List.of(new RecordingProvider("gemini"), new RecordingProvider("ollama")),
-                new LlmRoutingProperties(Map.of(LlmFeature.WEEKLY_SUMMARY, "ollama")));
+                List.of(new RecordingProvider("other"), new RecordingProvider("ollama")),
+                new LlmRoutingProperties(Map.of(LlmFeature.RECOMMENDATION, "other")));
 
         assertThat(client.providerName(LlmFeature.WEEKLY_SUMMARY)).isEqualTo("ollama");
-        assertThat(client.providerName(LlmFeature.RECOMMENDATION)).isEqualTo("gemini");
+        assertThat(client.providerName(LlmFeature.RECOMMENDATION)).isEqualTo("other");
     }
 
     @Test
     @DisplayName("없는 제공자를 고르면 기동할 때 실패한다")
     void unknownProviderFailsFast() {
         assertThatThrownBy(() -> new LlmClient(
-                        List.of(new RecordingProvider("gemini")),
+                        List.of(new RecordingProvider("ollama")),
                         new LlmRoutingProperties(Map.of(LlmFeature.SEARCH_INTENT, "openai"))))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("openai");

@@ -14,8 +14,8 @@ import com.taskflow.assistant.recommendation.ProjectTaskRecommendationService;
 import com.taskflow.assistant.recommendation.cache.TaskRecommendationCacheService;
 import com.taskflow.assistant.recommendation.dto.TaskRecommendationCacheStatus;
 import com.taskflow.assistant.recommendation.generator.TaskRecommendationGenerator;
-import com.taskflow.assistant.search.GeminiSearchProperties;
 import com.taskflow.assistant.search.ProjectTaskSearchService;
+import com.taskflow.assistant.search.SearchProperties;
 import com.taskflow.assistant.search.SemanticSearchStatus;
 import com.taskflow.assistant.search.TaskSearchEmbeddingService;
 import com.taskflow.assistant.search.TaskSearchEmbeddingStore;
@@ -154,9 +154,8 @@ class DemoAiIsolationTest {
 
     @Test
     void searchRefreshRequestSkipsDemoOwner() {
-        GeminiSearchProperties properties = new GeminiSearchProperties();
+        SearchProperties properties = new SearchProperties();
         properties.setSemanticEnabled(true);
-        properties.setApiKey("test-key");
         TaskSearchEmbeddingStore store = mock(TaskSearchEmbeddingStore.class);
         TaskRepository tasks = mock(TaskRepository.class);
         UserRepository users = mock(UserRepository.class);
@@ -183,9 +182,8 @@ class DemoAiIsolationTest {
 
     @Test
     void embeddingRefreshByTaskIdSkipsDemoOwner() {
-        GeminiSearchProperties properties = new GeminiSearchProperties();
+        SearchProperties properties = new SearchProperties();
         properties.setSemanticEnabled(true);
-        properties.setApiKey("test-key");
         TaskSearchEmbeddingStore store = mock(TaskSearchEmbeddingStore.class);
         TaskRepository tasks = mock(TaskRepository.class);
         UserRepository users = mock(UserRepository.class);

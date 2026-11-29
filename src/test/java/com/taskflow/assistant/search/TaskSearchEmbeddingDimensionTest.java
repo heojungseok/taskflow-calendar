@@ -31,7 +31,7 @@ class TaskSearchEmbeddingDimensionTest {
      */
     @BeforeEach
     void ensureEmbeddingTableExists() {
-        GeminiSearchProperties properties = new GeminiSearchProperties();
+        SearchProperties properties = new SearchProperties();
         properties.setSchemaManagementEnabled(true);
         new TaskSearchEmbeddingStore(jdbcTemplate, properties).initialize();
     }
@@ -55,7 +55,7 @@ class TaskSearchEmbeddingDimensionTest {
     void lookupMatchesDeclaredDimensions() {
         int declared = declaredDimensions();
 
-        GeminiSearchProperties properties = new GeminiSearchProperties();
+        SearchProperties properties = new SearchProperties();
         properties.setEmbeddingDimensions(declared);
         TaskSearchEmbeddingStore store = new TaskSearchEmbeddingStore(jdbcTemplate, properties);
 
@@ -69,7 +69,7 @@ class TaskSearchEmbeddingDimensionTest {
         insertProbeRow(declared);
         long before = rowCount();
 
-        GeminiSearchProperties properties = new GeminiSearchProperties();
+        SearchProperties properties = new SearchProperties();
         properties.setEmbeddingDimensions(declared + 1);
         TaskSearchEmbeddingStore store = new TaskSearchEmbeddingStore(jdbcTemplate, properties);
 
