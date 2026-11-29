@@ -6,14 +6,18 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
+import com.taskflow.identity.user.Provider;
 import com.taskflow.identity.user.User;
 import com.taskflow.identity.user.UserRepository;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mock.web.MockFilterChain;
@@ -95,6 +99,23 @@ class JwtAuthenticationFilterTest {
         assertThat(output).doesNotContain("Session token rejected");
         assertThat(SecurityContextHolder.getContext().getAuthentication().getPrincipal())
                 .isEqualTo(7L);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"GOOGLE, true", "DEMO, false", "LOCAL, false", ", false"})
+    @DisplayName("Google 사용자에게만 실제 AI 호출 권한을 붙인다")
+    void grantsLiveAiOnlyToGoogleUser(Provider provider, boolean liveAi) throws Exception {
+        stubValidToken(3);
+        User active = mock(User.class);
+        given(active.isSessionActive(eq(3), any(Instant.class))).willReturn(true);
+        given(active.getProvider()).willReturn(provider);
+        given(userRepository.findById(7L)).willReturn(Optional.of(active));
+
+        run();
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getPrincipal())
+                .isEqualTo(7L);
+        assertThat(SecurityContextHelper.isCurrentUserLiveAi()).isEqualTo(liveAi);
     }
 
     @Test

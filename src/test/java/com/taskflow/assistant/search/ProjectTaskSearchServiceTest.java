@@ -12,7 +12,8 @@ import com.taskflow.calendarsync.outbox.TaskSyncSnapshot;
 import com.taskflow.calendarsync.outbox.TaskSyncStateResolver;
 import com.taskflow.common.ErrorCode;
 import com.taskflow.common.TimeZones;
-import com.taskflow.identity.user.UserRepository;
+import com.taskflow.identity.security.SecurityContextHelper;
+import com.taskflow.identity.user.Provider;
 import com.taskflow.planning.project.Project;
 import com.taskflow.planning.task.Task;
 import com.taskflow.planning.task.TaskRepository;
@@ -35,6 +36,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @ExtendWith(MockitoExtension.class)
 class ProjectTaskSearchServiceTest {
@@ -45,7 +48,9 @@ class ProjectTaskSearchServiceTest {
      */
     @org.junit.jupiter.api.BeforeEach
     void setUpSecurityContext() {
-        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(1L, null, null));
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken(
+                        1L, null, SecurityContextHelper.authoritiesOf(Provider.GOOGLE)));
     }
 
     @AfterEach
@@ -65,8 +70,8 @@ class ProjectTaskSearchServiceTest {
     @Mock
     private TaskSearchEmbeddingService taskSearchEmbeddingService;
 
-    @Mock
-    private UserRepository userRepository;
+    private final TransactionTemplate transactionTemplate =
+            new TransactionTemplate(mock(PlatformTransactionManager.class));
 
     private ProjectTaskSearchService service;
 
@@ -77,7 +82,7 @@ class ProjectTaskSearchServiceTest {
                 taskSyncStateResolver,
                 taskSearchIntentParser,
                 taskSearchEmbeddingService,
-                userRepository,
+                transactionTemplate,
                 Clock.system(TimeZones.SERVICE_ZONE));
         stubResolveAllViaResolve();
     }
@@ -787,7 +792,7 @@ class ProjectTaskSearchServiceTest {
                 taskSyncStateResolver,
                 taskSearchIntentParser,
                 taskSearchEmbeddingService,
-                userRepository,
+                transactionTemplate,
                 KST_MONDAY_MORNING);
         Project alpha = project(1L, "Alpha");
         // UTC 날짜(10-11)로 오늘을 정하면 어제 마감 Task만 남는다

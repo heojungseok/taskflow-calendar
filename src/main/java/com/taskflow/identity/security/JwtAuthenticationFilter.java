@@ -9,7 +9,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Instant;
-import java.util.Collections;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -55,8 +54,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 return;
             }
 
-            Authentication authentication =
-                    new UsernamePasswordAuthenticationToken(userId, null, Collections.emptyList());
+            Authentication authentication = new UsernamePasswordAuthenticationToken(
+                    userId, null, SecurityContextHelper.authoritiesOf(user.get().getProvider()));
 
             // 5. SecurityContext에 설정
             SecurityContextHolder.getContext().setAuthentication(authentication);

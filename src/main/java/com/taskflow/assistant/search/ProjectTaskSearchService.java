@@ -9,8 +9,6 @@ import com.taskflow.assistant.search.generator.TaskSearchIntentParser;
 import com.taskflow.calendarsync.outbox.TaskSyncSnapshot;
 import com.taskflow.calendarsync.outbox.TaskSyncStateResolver;
 import com.taskflow.identity.security.SecurityContextHelper;
-import com.taskflow.identity.user.Provider;
-import com.taskflow.identity.user.UserRepository;
 import com.taskflow.planning.task.Task;
 import com.taskflow.planning.task.TaskRepository;
 import java.time.Clock;
@@ -23,7 +21,7 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @RequiredArgsConstructor
@@ -39,18 +37,14 @@ public class ProjectTaskSearchService {
     private final TaskSyncStateResolver taskSyncStateResolver;
     private final TaskSearchIntentParser taskSearchIntentParser;
     private final TaskSearchEmbeddingService taskSearchEmbeddingService;
-    private final UserRepository userRepository;
+    private final TransactionTemplate transactionTemplate;
     private final Clock clock;
 
-    @Transactional
     public ProjectTaskSearchResponse search(String query) {
         Long userId = SecurityContextHelper.getCurrentUserId();
-        boolean demo = userRepository
-                .findById(userId)
-                .map(user -> user.getProvider() == Provider.DEMO)
-                .orElse(false);
+        boolean liveAi = SecurityContextHelper.isCurrentUserLiveAi();
         SearchIntent intent = SearchIntentNormalizer.normalizeIntent(
-                demo ? SearchIntentNormalizer.localIntent(query) : parseIntent(query));
+                liveAi ? parseIntent(query) : SearchIntentNormalizer.localIntent(query));
         log.info(
                 "Task search parsed intent. queryType={}, targetType={}, domainType={}, mainAction={}, genericCompanionRequired={}, relationPolicy={}, timeIntent={}, priorityIntent={}, syncIntent={}, overallConfidence={}",
                 intent.getQueryType(),
@@ -74,24 +68,35 @@ public class ProjectTaskSearchService {
             return ProjectTaskSearchResponse.of(
                     query,
                     true,
-                    demo ? SemanticSearchStatus.DISABLED : taskSearchEmbeddingService.semanticStatus(),
+                    liveAi ? taskSearchEmbeddingService.semanticStatus() : SemanticSearchStatus.DISABLED,
                     SearchIntentResponse.from(intent),
                     List.of(),
                     List.of(),
                     FALLBACK_SUGGESTED_QUERIES);
         }
 
+        return transactionTemplate.execute(status -> rank(query, userId, liveAi, intent));
+    }
+
+    private ProjectTaskSearchResponse rank(String query, Long userId, boolean liveAi, SearchIntent intent) {
         List<Task> tasks = taskRepository.findAllByDeletedFalseAndProject_OwnerUserId(userId);
-        if (!demo) {
+        if (liveAi) {
             taskSearchEmbeddingService.ensureEmbeddings(tasks);
         }
-        SemanticSearchResult semanticResult = demo
-                ? new SemanticSearchResult(Map.of(), SemanticSearchStatus.DISABLED)
-                : taskSearchEmbeddingService.searchSimilarities(intent);
-        Map<Long, Double> semanticSimilarities = semanticResult.similarities();
+        SemanticSearchResult semanticResult = liveAi
+                ? taskSearchEmbeddingService.searchSimilarities(intent)
+                : new SemanticSearchResult(Map.of(), SemanticSearchStatus.DISABLED);
+        List<ScoredTask> rankedTasks = scoreAndSort(tasks, intent, semanticResult.similarities());
+        logTopCandidates(rankedTasks);
+        // 검색을 실제로 수행한 그 호출이 돌려준 상태다. 나중에 따로 물으면
+        // 임베딩 호출 실패(429 등)를 놓친다.
+        return toResponse(query, intent, semanticResult.status(), rankedTasks);
+    }
 
+    private List<ScoredTask> scoreAndSort(
+            List<Task> tasks, SearchIntent intent, Map<Long, Double> semanticSimilarities) {
         LocalDateTime now = LocalDateTime.now(clock);
-        List<ScoredTask> rankedTasks = taskSyncStateResolver.resolveAll(tasks).stream()
+        return taskSyncStateResolver.resolveAll(tasks).stream()
                 .flatMap(snapshot -> TaskSearchScorer.score(
                                 snapshot,
                                 intent,
@@ -113,9 +118,10 @@ public class ProjectTaskSearchService {
                                 Comparator.nullsLast(Comparator.naturalOrder())))
                 .limit(TASK_RESULT_LIMIT)
                 .collect(Collectors.toList());
+    }
 
-        logTopCandidates(rankedTasks);
-
+    private ProjectTaskSearchResponse toResponse(
+            String query, SearchIntent intent, SemanticSearchStatus semanticStatus, List<ScoredTask> rankedTasks) {
         List<TaskSearchResultItemResponse> taskResults = rankedTasks.stream()
                 .map(scored -> {
                     Task task = scored.snapshot().getTask();
@@ -138,9 +144,7 @@ public class ProjectTaskSearchService {
         return ProjectTaskSearchResponse.of(
                 query,
                 false,
-                // 검색을 실제로 수행한 그 호출이 돌려준 상태다. 나중에 따로 물으면
-                // 임베딩 호출 실패(429 등)를 놓친다.
-                semanticResult.status(),
+                semanticStatus,
                 SearchIntentResponse.from(intent),
                 taskResults,
                 relatedProjects,
