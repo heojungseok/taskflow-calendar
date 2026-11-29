@@ -30,6 +30,8 @@ import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @ExtendWith(MockitoExtension.class)
 class GoogleOAuthServiceTest {
@@ -55,7 +57,12 @@ class GoogleOAuthServiceTest {
     @BeforeEach
     void setUp() {
         // 수동 생성 → @RequiredArgsConstructor 생성자 직접 호출
-        service = Mockito.spy(new GoogleOAuthService(properties, tokenRepository, userRepository, jwtTokenProvider));
+        service = Mockito.spy(new GoogleOAuthService(
+                properties,
+                tokenRepository,
+                userRepository,
+                jwtTokenProvider,
+                new TransactionTemplate(mock(PlatformTransactionManager.class))));
         token = OAuthGoogleToken.create(
                 USER_ID,
                 "old-access-token",
