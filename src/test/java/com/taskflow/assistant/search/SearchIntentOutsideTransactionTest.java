@@ -19,7 +19,6 @@ import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
-import org.hibernate.engine.spi.SessionImplementor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -61,26 +60,22 @@ class SearchIntentOutsideTransactionTest {
     }
 
     @Test
-    @DisplayName("의도 해석을 기다리는 동안 트랜잭션도 DB 커넥션도 잡혀 있지 않다")
+    @DisplayName("의도 해석을 기다리는 동안 트랜잭션도 요청 단위 EntityManager도 잡혀 있지 않다")
     void parsesIntentWithoutTransactionOrConnection() throws Exception {
         User user = save(User.createGoogleUser("search-tx-" + UUID.randomUUID() + "@example.test", "Search Tx"));
         AtomicReference<Boolean> transactionActive = new AtomicReference<>();
         AtomicReference<EntityManagerHolder> requestEntityManager = new AtomicReference<>();
-        AtomicReference<Boolean> connectionHeld = new AtomicReference<>();
         given(taskSearchIntentParser.parse(anyString())).willAnswer(invocation -> {
             transactionActive.set(TransactionSynchronizationManager.isActualTransactionActive());
-            EntityManagerHolder holder =
-                    (EntityManagerHolder) TransactionSynchronizationManager.getResource(entityManagerFactory);
-            requestEntityManager.set(holder);
-            connectionHeld.set(holder != null && holdsConnection(holder));
+            requestEntityManager.set(
+                    (EntityManagerHolder) TransactionSynchronizationManager.getResource(entityManagerFactory));
             return SearchIntentNormalizer.localIntent(invocation.getArgument(0));
         });
 
         search(user, "이번 주 배포 일정");
 
         assertThat(transactionActive.get()).isFalse();
-        assertThat(requestEntityManager.get()).isNotNull();
-        assertThat(connectionHeld.get()).isFalse();
+        assertThat(requestEntityManager.get()).isNull();
     }
 
     @Test
@@ -108,13 +103,5 @@ class SearchIntentOutsideTransactionTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"query\":\"" + query + "\"}"))
                 .andExpect(status().isOk());
-    }
-
-    private boolean holdsConnection(EntityManagerHolder holder) {
-        return holder.getEntityManager()
-                .unwrap(SessionImplementor.class)
-                .getJdbcCoordinator()
-                .getLogicalConnection()
-                .isPhysicallyConnected();
     }
 }

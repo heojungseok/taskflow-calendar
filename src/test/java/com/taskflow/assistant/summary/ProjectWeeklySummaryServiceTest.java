@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -48,6 +49,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @ExtendWith(MockitoExtension.class)
 class ProjectWeeklySummaryServiceTest {
@@ -102,7 +105,8 @@ class ProjectWeeklySummaryServiceTest {
                 weeklySummaryCacheService,
                 FakeLlmProvider.returning("{}").client(),
                 userRepository,
-                Clock.system(TimeZones.SERVICE_ZONE));
+                Clock.system(TimeZones.SERVICE_ZONE),
+                new TransactionTemplate(mock(PlatformTransactionManager.class)));
         project = Project.of("TaskFlow", 1L);
         stubResolveAllViaResolve();
     }
@@ -570,7 +574,8 @@ class ProjectWeeklySummaryServiceTest {
                 weeklySummaryCacheService,
                 FakeLlmProvider.returning("{}").client(),
                 userRepository,
-                KST_MONDAY_MORNING);
+                KST_MONDAY_MORNING,
+                new TransactionTemplate(mock(PlatformTransactionManager.class)));
         when(projectRepository.findByIdAndOwnerUserId(1L, 1L)).thenReturn(Optional.of(project));
         when(taskRepository.findAllByProjectIdAndDeletedFalse(1L)).thenReturn(List.of());
 
