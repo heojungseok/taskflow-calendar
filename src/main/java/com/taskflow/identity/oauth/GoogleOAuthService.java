@@ -29,18 +29,20 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.DefaultTransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional
 public class GoogleOAuthService {
 
     private static final String CALENDAR_EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned";
@@ -50,6 +52,7 @@ public class GoogleOAuthService {
     private final OAuthGoogleTokenRepository tokenRepository;
     private final UserRepository userRepository;
     private final JwtTokenProvider jwtTokenProvider;
+    private final TransactionTemplate transactionTemplate;
 
     public boolean disconnect(Long userId) {
         boolean revocationConfirmed = true;
@@ -77,11 +80,13 @@ public class GoogleOAuthService {
             }
         }
 
-        User user = userRepository
-                .findByIdForUpdate(userId)
-                .orElseThrow(() -> new IllegalStateException("Authenticated user not found"));
-        user.invalidateSessions();
-        tokenRepository.deleteByUserId(userId);
+        transactionTemplate.executeWithoutResult(status -> {
+            User user = userRepository
+                    .findByIdForUpdate(userId)
+                    .orElseThrow(() -> new IllegalStateException("Authenticated user not found"));
+            user.invalidateSessions();
+            tokenRepository.deleteByUserId(userId);
+        });
         return revocationConfirmed;
     }
 
@@ -98,66 +103,6 @@ public class GoogleOAuthService {
                 .statusCode();
     }
 
-    public void exchangeCodeForToken(String code, Long userId) {
-        log.info("Exchanging code for token. userId={}", userId);
-
-        try {
-            // request 객체 생성
-            GoogleAuthorizationCodeTokenRequest request = new GoogleAuthorizationCodeTokenRequest(
-                    new NetHttpTransport(), // Http 통신용
-                    JacksonFactory.getDefaultInstance(), // JSON 파싱용
-                    properties.getTokenUri(), // Google Token Endpoint
-                    properties.getClientId(), // App ID
-                    properties.getClientSecret(), // App Secret
-                    code, // Google에서 온 code
-                    properties.getRedirectUri() // callback URL
-                    );
-            // API 호출
-            GoogleTokenResponse response = request.execute();
-
-            log.info(
-                    "Token received. accessToken exists={}, refreshToken exists={}",
-                    response.getAccessToken() != null,
-                    response.getRefreshToken() != null);
-
-            String accessToken = response.getAccessToken();
-            String refreshToken = response.getRefreshToken(); // null 가능
-            Long expiresInSeconds = response.getExpiresInSeconds();
-            String scope = response.getScope();
-
-            // 만료 시각 계산
-            LocalDateTime expiryAt = LocalDateTime.now(ZoneOffset.UTC).plusSeconds(expiresInSeconds);
-
-            log.info("Token details. expiresIn={}s, expiryAt={}, scope={}", expiresInSeconds, expiryAt, scope);
-
-            Optional<OAuthGoogleToken> existingToken = tokenRepository.findByUserId(userId);
-
-            if (existingToken.isPresent()) {
-                // 이미 존재
-                log.info("Updating existing token. userId={}", userId);
-                OAuthGoogleToken token = existingToken.get();
-                token.updateTokens(accessToken, refreshToken, expiryAt, scope);
-                // Dirty Checking 자동 UPDATE
-            } else {
-                // 없으니 새로 생성
-                log.info("Creating new token. userId={}", userId);
-
-                if (refreshToken == null) {
-                    // 최초 생성 시 refresh_token 없으면 에러
-                    throw new IllegalArgumentException("Refresh token is required for initial authentication");
-                }
-
-                OAuthGoogleToken token = OAuthGoogleToken.create(userId, accessToken, refreshToken, expiryAt, scope);
-                tokenRepository.save(token);
-            }
-
-            log.info("Token saved successfully. userId={}", userId);
-
-        } catch (IOException e) {
-            log.error("Token exchange failed. userId={}", userId, e);
-            throw new RuntimeException("Failed to exchange code for token", e);
-        }
-    }
     /**
      * Refresh token을 사용해서 새 access token 발급
      *
@@ -165,31 +110,24 @@ public class GoogleOAuthService {
      * @throws NonRetryableIntegrationException refresh token 만료/폐기 시
      * @throws RetryableIntegrationException 일시적 네트워크 오류 시
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = NonRetryableIntegrationException.class)
     public void refreshAccessToken(Long userId) {
         log.info("Refreshing access token. userId={}", userId);
 
-        // 토큰 조회
         OAuthGoogleToken token = tokenRepository
                 .findByUserId(userId)
                 .orElseThrow(
                         () -> new NonRetryableIntegrationException("No access token found for userId: " + userId, 0));
 
+        Long readVersion = token.getVersion();
+
         try {
-            // Google API로 갱신 요청
             GoogleTokenResponse response = requestTokenRefresh(token);
-
-            // 새 토큰으로 업데이트 (낙관적 락 활용)
-            token.updateAccessToken(
-                    response.getAccessToken(),
-                    LocalDateTime.now(ZoneOffset.UTC).plusSeconds(response.getExpiresInSeconds()));
-
-            tokenRepository.save(token);
+            requiresNew().executeWithoutResult(status -> storeRefreshedAccessToken(userId, readVersion, response));
         } catch (OptimisticLockingFailureException e) {
             log.info("Token already refreshed by another thread");
         } catch (HttpResponseException e) {
             if (isInvalidGrant(e)) {
-                tokenRepository.deleteByUserId(userId);
+                requiresNew().executeWithoutResult(status -> tokenRepository.deleteByUserId(userId));
             }
             if (e.getStatusCode() == 400 || e.getStatusCode() == 401) {
                 throw new NonRetryableIntegrationException("Refresh token 만료 또는 폐기.", e.getStatusCode(), e);
@@ -198,6 +136,28 @@ public class GoogleOAuthService {
         } catch (IOException e) {
             throw new RetryableIntegrationException("Token refresh 실패", e);
         }
+    }
+
+    private void storeRefreshedAccessToken(Long userId, Long readVersion, GoogleTokenResponse response) {
+        Optional<OAuthGoogleToken> current = tokenRepository.findByUserId(userId);
+        if (current.isEmpty()) {
+            log.info("Token disconnected during refresh. userId={}", userId);
+            return;
+        }
+        if (!Objects.equals(current.get().getVersion(), readVersion)) {
+            log.info("Token already refreshed by another thread. userId={}", userId);
+            return;
+        }
+        current.get()
+                .updateAccessToken(
+                        response.getAccessToken(),
+                        LocalDateTime.now(ZoneOffset.UTC).plusSeconds(response.getExpiresInSeconds()));
+    }
+
+    private TransactionTemplate requiresNew() {
+        return new TransactionTemplate(
+                transactionTemplate.getTransactionManager(),
+                new DefaultTransactionDefinition(TransactionDefinition.PROPAGATION_REQUIRES_NEW));
     }
 
     private boolean isInvalidGrant(HttpResponseException exception) {
@@ -276,6 +236,7 @@ public class GoogleOAuthService {
     /**
      * MVP: User 조회/생성 + JWT 발급
      */
+    @Transactional
     public AuthSession loginOrRegister(GoogleOAuthResult result) {
         log.info("Processing Google login or register");
 

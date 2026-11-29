@@ -12,7 +12,7 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -30,8 +30,8 @@ public class GoogleCalendarService {
     private final GoogleCalendarClient googleCalendarClient;
     private final TaskRepository taskRepository;
     private final ObjectMapper objectMapper;
+    private final TransactionTemplate transactionTemplate;
 
-    @Transactional
     public void handle(CalendarOutbox outbox) throws RetryableIntegrationException, NonRetryableIntegrationException {
 
         log.info(
@@ -113,10 +113,20 @@ public class GoogleCalendarService {
         String newEventId = googleCalendarClient.createEvent(userId, event);
 
         // eventId를 Task에 저장
-        task.setCalendarEventId(newEventId);
-        taskRepository.save(task);
+        saveCalendarEventId(userId, taskId, newEventId);
 
         log.info("[GoogleCalendarService] Event created. taskId={}, eventId={}", taskId, newEventId);
+    }
+
+    private void saveCalendarEventId(Long userId, Long taskId, String eventId) {
+        Integer updated = transactionTemplate.execute(
+                status -> taskRepository.updateCalendarEventIdOwnedBy(taskId, eventId, userId));
+        if (updated == null || updated == 0) {
+            log.warn(
+                    "[GoogleCalendarService] Task gone while creating event. Orphan event. taskId={}, eventId={}",
+                    taskId,
+                    eventId);
+        }
     }
 
     private boolean isEventGone(NonRetryableIntegrationException e) {
