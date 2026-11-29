@@ -1,11 +1,15 @@
 package com.taskflow.identity.oauth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.willAnswer;
 
 import com.google.api.client.googleapis.auth.oauth2.GoogleTokenResponse;
+import com.google.api.client.http.HttpHeaders;
+import com.google.api.client.http.HttpResponseException;
+import com.taskflow.common.exception.NonRetryableIntegrationException;
 import com.taskflow.identity.user.User;
 import com.taskflow.identity.user.UserRepository;
 import jakarta.persistence.EntityManagerFactory;
@@ -21,7 +25,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = {"outbox.worker.enabled=false"})
 class GoogleOAuthOutsideTransactionTest {
@@ -34,6 +40,9 @@ class GoogleOAuthOutsideTransactionTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Autowired
     private DataSource dataSource;
@@ -103,6 +112,43 @@ class GoogleOAuthOutsideTransactionTest {
         assertNothingHeld();
         assertThat(tokenRepository.findByUserId(user.getId()).orElseThrow().getAccessToken())
                 .isEqualTo("new-access");
+    }
+
+    @Test
+    @DisplayName("갱신 중 다른 트랜잭션이 연결을 해제하면 토큰이 되살아나지 않는다")
+    void refreshDoesNotResurrectTokenDisconnectedDuringGoogleCall() throws Exception {
+        GoogleTokenResponse response = new GoogleTokenResponse();
+        response.set("access_token", "new-access");
+        response.set("expires_in", 3600L);
+        willAnswer(invocation -> {
+                    new TransactionTemplate(transactionManager)
+                            .executeWithoutResult(status -> tokenRepository.deleteByUserId(user.getId()));
+                    return response;
+                })
+                .given(service)
+                .requestTokenRefresh(any());
+
+        service.refreshAccessToken(user.getId());
+
+        assertThat(tokenRepository.existsByUserId(user.getId())).isFalse();
+    }
+
+    @Test
+    @DisplayName("invalid_grant 응답이면 DB에서 토큰이 실제로 지워지고 NonRetryable이 던져진다")
+    void invalidGrantDeletesTokenFromDatabase() throws Exception {
+        HttpResponseException invalidGrant = new HttpResponseException.Builder(400, "Bad Request", new HttpHeaders())
+                .setContent("{\"error\":\"invalid_grant\"}")
+                .build();
+        willAnswer(invocation -> {
+                    throw invalidGrant;
+                })
+                .given(service)
+                .requestTokenRefresh(any());
+
+        assertThatThrownBy(() -> service.refreshAccessToken(user.getId()))
+                .isInstanceOf(NonRetryableIntegrationException.class);
+
+        assertThat(tokenRepository.existsByUserId(user.getId())).isFalse();
     }
 
     private void captureState() {

@@ -29,7 +29,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -91,9 +90,8 @@ class GoogleOAuthServiceTest {
         service.refreshAccessToken(USER_ID);
 
         // then
-        verify(tokenRepository)
-                .save(argThat(t -> t.getAccessToken().equals("new-access-token")
-                        && t.getExpiryAt().isAfter(LocalDateTime.now(ZoneOffset.UTC))));
+        assertEquals("new-access-token", token.getAccessToken());
+        assertTrue(token.getExpiryAt().isAfter(LocalDateTime.now(ZoneOffset.UTC)));
     }
 
     // =========================================================
@@ -147,7 +145,7 @@ class GoogleOAuthServiceTest {
     // ③ 동시 갱신 (OptimisticLockingFailure)
     // =========================================================
     @Test
-    @DisplayName("refreshAccessToken_동시갱신_예외 밖으로 나오지 않는다")
+    @DisplayName("갱신 중 토큰이 사라져도 예외 없이 끝나고 저장하지 않는다")
     void refreshAccessToken_동시갱신_예외밖으로나오지않는다() throws Exception {
         // given
         when(tokenRepository.findByUserId(USER_ID)).thenReturn(Optional.of(token));
@@ -157,12 +155,13 @@ class GoogleOAuthServiceTest {
         mockResponse.set("expires_in", 3600L);
         doReturn(mockResponse).when(service).requestTokenRefresh(any(OAuthGoogleToken.class));
 
-        // save에서 OptimisticLockingFailure 발생
-        when(tokenRepository.save(any()))
-                .thenThrow(new ObjectOptimisticLockingFailureException(OAuthGoogleToken.class, 1L));
+        when(tokenRepository.findByUserId(USER_ID))
+                .thenReturn(Optional.of(token))
+                .thenReturn(Optional.empty());
 
         // when & then: 예외가 밖으로 나오지 않아야 한다
         assertDoesNotThrow(() -> service.refreshAccessToken(USER_ID));
+        verify(tokenRepository, never()).save(any());
     }
 
     // =========================================================

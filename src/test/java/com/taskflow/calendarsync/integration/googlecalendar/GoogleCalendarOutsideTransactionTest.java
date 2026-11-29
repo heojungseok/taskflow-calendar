@@ -15,6 +15,8 @@ import com.taskflow.planning.task.Task;
 import com.taskflow.planning.task.TaskRepository;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -26,7 +28,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = {"outbox.worker.enabled=false"})
 class GoogleCalendarOutsideTransactionTest {
@@ -47,6 +51,9 @@ class GoogleCalendarOutsideTransactionTest {
     private TaskRepository taskRepository;
 
     @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
     private DataSource dataSource;
 
     @Autowired
@@ -55,6 +62,8 @@ class GoogleCalendarOutsideTransactionTest {
     private final AtomicBoolean transactionActive = new AtomicBoolean(true);
     private final AtomicReference<Object> connection = new AtomicReference<>("unset");
     private final AtomicReference<Object> entityManager = new AtomicReference<>("unset");
+
+    private final List<Long> savedTaskIds = new ArrayList<>();
 
     private User user;
     private Project project;
@@ -68,9 +77,7 @@ class GoogleCalendarOutsideTransactionTest {
 
     @AfterEach
     void cleanUp() {
-        taskRepository.findAll().stream()
-                .filter(task -> task.getProject().getId().equals(project.getId()))
-                .forEach(taskRepository::delete);
+        savedTaskIds.forEach(taskRepository::deleteById);
         projectRepository.deleteById(project.getId());
         userRepository.deleteById(user.getId());
     }
@@ -125,11 +132,56 @@ class GoogleCalendarOutsideTransactionTest {
         assertNothingHeld();
     }
 
+    @Test
+    @DisplayName("이벤트 생성 중 다른 트랜잭션이 바꾼 Task 제목은 보존되고 eventId만 저장된다")
+    void createEventPreservesConcurrentTaskEdit() {
+        Task task = saveTask(null);
+        willAnswer(invocation -> {
+                    inNewTransaction(() -> taskRepository
+                            .findById(task.getId())
+                            .orElseThrow()
+                            .update("바뀐 제목", null, null, null, null, null));
+                    return "new-event";
+                })
+                .given(googleCalendarClient)
+                .createEvent(anyLong(), any());
+
+        calendarService.handle(upsertOutbox(task));
+
+        Task reloaded = taskRepository.findById(task.getId()).orElseThrow();
+        assertThat(reloaded.getTitle()).isEqualTo("바뀐 제목");
+        assertThat(reloaded.getCalendarEventId()).isEqualTo("new-event");
+    }
+
+    @Test
+    @DisplayName("이벤트 생성 중 Task가 삭제되면 삭제 상태가 유지된다")
+    void createEventKeepsConcurrentSoftDelete() {
+        Task task = saveTask(null);
+        willAnswer(invocation -> {
+                    inNewTransaction(() ->
+                            taskRepository.findById(task.getId()).orElseThrow().markAsDeleted());
+                    return "new-event";
+                })
+                .given(googleCalendarClient)
+                .createEvent(anyLong(), any());
+
+        calendarService.handle(upsertOutbox(task));
+
+        assertThat(taskRepository.findById(task.getId()).orElseThrow().getDeleted())
+                .isTrue();
+    }
+
+    private void inNewTransaction(Runnable action) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> action.run());
+    }
+
     private Task saveTask(String eventId) {
         Task task = Task.createTask(
                 project, "일정 확인", "설명", null, null, LocalDateTime.now().plusDays(1), true);
         task.setCalendarEventId(eventId);
-        return taskRepository.saveAndFlush(task);
+        Task saved = taskRepository.saveAndFlush(task);
+        savedTaskIds.add(saved.getId());
+        return saved;
     }
 
     private CalendarOutbox upsertOutbox(Task task) {

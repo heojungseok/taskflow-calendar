@@ -117,7 +117,7 @@ class GoogleCalendarServiceTest {
         googleCalendarService.handle(outbox);
 
         verify(googleCalendarClient).createEvent(eq(USER_ID), org.mockito.ArgumentMatchers.any());
-        assertEquals("fresh-event", task.getCalendarEventId());
+        verify(taskRepository).updateCalendarEventIdOwnedBy(TASK_ID, "fresh-event", USER_ID);
     }
 
     @Test

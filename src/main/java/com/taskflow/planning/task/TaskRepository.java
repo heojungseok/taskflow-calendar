@@ -54,4 +54,10 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
     @Modifying
     @Query("delete from Task t where t.project.ownerUserId = :userId")
     int deleteOwnedBy(@Param("userId") Long userId);
+
+    @Modifying
+    @Query("update Task t set t.calendarEventId = :eventId"
+            + " where t.id = :id and t.deleted = false and t.project.ownerUserId = :ownerUserId")
+    int updateCalendarEventIdOwnedBy(
+            @Param("id") Long id, @Param("eventId") String eventId, @Param("ownerUserId") Long ownerUserId);
 }

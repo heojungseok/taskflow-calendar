@@ -29,6 +29,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -102,62 +103,6 @@ public class GoogleOAuthService {
                 .statusCode();
     }
 
-    public void exchangeCodeForToken(String code, Long userId) {
-        log.info("Exchanging code for token. userId={}", userId);
-
-        try {
-            // request 객체 생성
-            GoogleAuthorizationCodeTokenRequest request = new GoogleAuthorizationCodeTokenRequest(
-                    new NetHttpTransport(), // Http 통신용
-                    JacksonFactory.getDefaultInstance(), // JSON 파싱용
-                    properties.getTokenUri(), // Google Token Endpoint
-                    properties.getClientId(), // App ID
-                    properties.getClientSecret(), // App Secret
-                    code, // Google에서 온 code
-                    properties.getRedirectUri() // callback URL
-                    );
-            // API 호출
-            GoogleTokenResponse response = request.execute();
-
-            log.info(
-                    "Token received. accessToken exists={}, refreshToken exists={}",
-                    response.getAccessToken() != null,
-                    response.getRefreshToken() != null);
-
-            String accessToken = response.getAccessToken();
-            String refreshToken = response.getRefreshToken(); // null 가능
-            Long expiresInSeconds = response.getExpiresInSeconds();
-            String scope = response.getScope();
-
-            // 만료 시각 계산
-            LocalDateTime expiryAt = LocalDateTime.now(ZoneOffset.UTC).plusSeconds(expiresInSeconds);
-
-            log.info("Token details. expiresIn={}s, expiryAt={}, scope={}", expiresInSeconds, expiryAt, scope);
-
-            transactionTemplate.executeWithoutResult(
-                    status -> persistExchangedToken(userId, accessToken, refreshToken, expiryAt, scope));
-
-            log.info("Token saved successfully. userId={}", userId);
-
-        } catch (IOException e) {
-            log.error("Token exchange failed. userId={}", userId, e);
-            throw new RuntimeException("Failed to exchange code for token", e);
-        }
-    }
-
-    private void persistExchangedToken(
-            Long userId, String accessToken, String refreshToken, LocalDateTime expiryAt, String scope) {
-        Optional<OAuthGoogleToken> existingToken = tokenRepository.findByUserId(userId);
-        if (existingToken.isPresent()) {
-            existingToken.get().updateTokens(accessToken, refreshToken, expiryAt, scope);
-            return;
-        }
-        if (refreshToken == null) {
-            throw new IllegalArgumentException("Refresh token is required for initial authentication");
-        }
-        tokenRepository.save(OAuthGoogleToken.create(userId, accessToken, refreshToken, expiryAt, scope));
-    }
-
     /**
      * Refresh token을 사용해서 새 access token 발급
      *
@@ -173,14 +118,11 @@ public class GoogleOAuthService {
                 .orElseThrow(
                         () -> new NonRetryableIntegrationException("No access token found for userId: " + userId, 0));
 
+        Long readVersion = token.getVersion();
+
         try {
             GoogleTokenResponse response = requestTokenRefresh(token);
-            requiresNew().executeWithoutResult(status -> {
-                token.updateAccessToken(
-                        response.getAccessToken(),
-                        LocalDateTime.now(ZoneOffset.UTC).plusSeconds(response.getExpiresInSeconds()));
-                tokenRepository.save(token);
-            });
+            requiresNew().executeWithoutResult(status -> storeRefreshedAccessToken(userId, readVersion, response));
         } catch (OptimisticLockingFailureException e) {
             log.info("Token already refreshed by another thread");
         } catch (HttpResponseException e) {
@@ -194,6 +136,22 @@ public class GoogleOAuthService {
         } catch (IOException e) {
             throw new RetryableIntegrationException("Token refresh 실패", e);
         }
+    }
+
+    private void storeRefreshedAccessToken(Long userId, Long readVersion, GoogleTokenResponse response) {
+        Optional<OAuthGoogleToken> current = tokenRepository.findByUserId(userId);
+        if (current.isEmpty()) {
+            log.info("Token disconnected during refresh. userId={}", userId);
+            return;
+        }
+        if (!Objects.equals(current.get().getVersion(), readVersion)) {
+            log.info("Token already refreshed by another thread. userId={}", userId);
+            return;
+        }
+        current.get()
+                .updateAccessToken(
+                        response.getAccessToken(),
+                        LocalDateTime.now(ZoneOffset.UTC).plusSeconds(response.getExpiresInSeconds()));
     }
 
     private TransactionTemplate requiresNew() {

@@ -113,14 +113,20 @@ public class GoogleCalendarService {
         String newEventId = googleCalendarClient.createEvent(userId, event);
 
         // eventId를 Task에 저장
-        saveCalendarEventId(taskId, newEventId);
+        saveCalendarEventId(userId, taskId, newEventId);
 
         log.info("[GoogleCalendarService] Event created. taskId={}, eventId={}", taskId, newEventId);
     }
 
-    private void saveCalendarEventId(Long taskId, String eventId) {
-        transactionTemplate.executeWithoutResult(status ->
-                taskRepository.findByIdAndDeletedFalse(taskId).ifPresent(latest -> latest.setCalendarEventId(eventId)));
+    private void saveCalendarEventId(Long userId, Long taskId, String eventId) {
+        Integer updated = transactionTemplate.execute(
+                status -> taskRepository.updateCalendarEventIdOwnedBy(taskId, eventId, userId));
+        if (updated == null || updated == 0) {
+            log.warn(
+                    "[GoogleCalendarService] Task gone while creating event. Orphan event. taskId={}, eventId={}",
+                    taskId,
+                    eventId);
+        }
     }
 
     private boolean isEventGone(NonRetryableIntegrationException e) {
