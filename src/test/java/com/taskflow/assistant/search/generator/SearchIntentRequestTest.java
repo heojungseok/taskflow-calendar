@@ -39,13 +39,7 @@ class SearchIntentRequestTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @CsvSource({
-        "timeIntent, unspecified",
-        "priorityIntent, none",
-        "targetType, task",
-        "mainAction, unknown",
-        "statusIntents, []"
-    })
+    @CsvSource({"time, unspecified", "priority, none", "target, task", "action, unknown", "status, []"})
     @DisplayName("예시는 의도 필드마다 기본값이 아닌 값을 한 번 이상 보여 준다")
     void examplesShowNonDefaultValueForEachIntentField(String field, String defaultValue) {
         List<String> values =
@@ -57,7 +51,7 @@ class SearchIntentRequestTest {
     @Test
     @DisplayName("시간 표현이 없는 회의 예시는 timeIntent를 기본값으로 둔다")
     void meetingExampleWithoutTimeExpressionKeepsDefaultTime() {
-        assertThat(examples().getFirst().path("timeIntent").asString()).isEqualTo("unspecified");
+        assertThat(examples().getFirst().path("time").asString()).isEqualTo("unspecified");
     }
 
     @Test
@@ -66,13 +60,29 @@ class SearchIntentRequestTest {
         Set<String> required = new TreeSet<>(strings(schema.path("required")));
 
         for (JsonNode example : examples()) {
-            String name = example.path("queryType").asString();
+            String name = example.path("kind").asString();
             assertThat(new TreeSet<>(example.propertyNames())).as(name).isEqualTo(required);
             for (Map.Entry<String, JsonNode> property :
                     schema.path("properties").properties()) {
                 assertWithinEnum(name, property.getKey(), property.getValue(), example.path(property.getKey()));
             }
         }
+    }
+
+    @Test
+    @DisplayName("응답 스키마는 짧은 키를 쓰고 검색이 쓰지 않거나 서버가 정하는 칸을 두지 않는다")
+    void schemaUsesShortKeysWithoutUnusedFields() {
+        assertThat(strings(schema.path("required")))
+                .contains("target", "time", "status", "priority", "action", "topics", "places", "people")
+                .doesNotContain("fieldConfidence", "suggestedQueries", "genericCompanionRequired", "targetType");
+        assertThat(schema.path("properties").has("suggestedQueries")).isFalse();
+        assertThat(schema.path("properties").has("genericCompanionRequired")).isFalse();
+    }
+
+    @Test
+    @DisplayName("모델에게 JSON을 한 줄로 쓰라고 지시한다")
+    void asksForSingleLineJson() {
+        assertThat(request.systemInstruction()).contains("한 줄");
     }
 
     private void assertWithinEnum(String name, String field, JsonNode spec, JsonNode value) {

@@ -40,7 +40,9 @@ final class FixtureLoader {
                     allowed(node.path("priorityIntent")),
                     allowed(node.path("mainAction")),
                     strings(node.path("statusIntents")),
-                    strings(node.path("expectedTopicKeywords"))));
+                    strings(node.path("expectedTopicKeywords")),
+                    strings(node.path("participantTerms")),
+                    strings(node.path("locationTerms"))));
         }
         return cases;
     }

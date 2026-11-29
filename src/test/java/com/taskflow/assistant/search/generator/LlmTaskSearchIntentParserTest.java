@@ -20,7 +20,7 @@ import tools.jackson.databind.ObjectMapper;
 
 class LlmTaskSearchIntentParserTest {
 
-    private final FakeLlmProvider provider = FakeLlmProvider.returning("{\"targetType\":\"task\"}\n```");
+    private final FakeLlmProvider provider = FakeLlmProvider.returning("{\"target\":\"task\"}\n```");
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final LlmTaskSearchIntentParser parser = new LlmTaskSearchIntentParser(
             new GeminiSearchProperties(), new ObjectMapper(), new TaskFlowMetrics(registry), provider.client());

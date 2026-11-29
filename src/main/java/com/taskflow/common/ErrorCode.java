@@ -29,6 +29,7 @@ public enum ErrorCode {
     LLM_API_KEY_MISSING("LLM_API_KEY_MISSING", "Gemini API key is not configured"),
     LLM_CONFIG_INVALID("LLM_CONFIG_INVALID", "Gemini configuration is invalid"),
     LLM_UPSTREAM_TEMPORARY_FAILURE("LLM_UPSTREAM_TEMPORARY_FAILURE", "Gemini temporary failure"),
+    LLM_TIMEOUT("LLM_TIMEOUT", "LLM request timed out"),
     LLM_INVALID_RESPONSE("LLM_INVALID_RESPONSE", "Gemini response was invalid"),
     WEEKLY_SUMMARY_FORCE_LIVE_DISABLED("WEEKLY_SUMMARY_FORCE_LIVE_DISABLED", "forceLive is disabled"),
 

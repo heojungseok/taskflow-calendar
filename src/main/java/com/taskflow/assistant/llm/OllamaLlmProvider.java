@@ -2,6 +2,7 @@ package com.taskflow.assistant.llm;
 
 import com.taskflow.common.ErrorCode;
 import java.net.http.HttpClient;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import org.springframework.ai.ollama.OllamaChatModel;
 import org.springframework.ai.ollama.api.OllamaApi;
@@ -72,6 +73,9 @@ public class OllamaLlmProvider implements LlmProvider {
         for (Throwable cause = error; cause != null; cause = cause.getCause()) {
             if (cause instanceof RestClientResponseException response) {
                 return fromStatus(response.getStatusCode().value(), latencyMs);
+            }
+            if (cause instanceof HttpTimeoutException) {
+                return LlmCallException.of(ErrorCode.LLM_TIMEOUT, "Ollama request timed out", 0, latencyMs);
             }
         }
         return LlmCallException.of(

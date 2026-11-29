@@ -95,7 +95,7 @@ class ProjectTaskSearchServiceTest {
     }
 
     @Test
-    @DisplayName("search_핵심필드가비어있으면_fallback을반환한다")
+    @DisplayName("search_핵심필드가비어있으면_fallback과_고정재검색제안을반환한다")
     void search_returnsFallbackWhenCoreFieldsAreWeak() {
         SearchIntent intent = SearchIntent.of(
                 "중요한 거 찾아줘",
@@ -114,13 +114,13 @@ class ProjectTaskSearchServiceTest {
                 SearchRelationPolicy.ALLOW_PARTIAL,
                 0.91d,
                 Map.of("topicTerms", 0.1d, "mainAction", 0.2d),
-                List.of("이번 주 마감 일정", "차단된 작업", "캘린더 반영 안 된 일정"));
+                List.of());
         when(taskSearchIntentParser.parse("중요한 거 찾아줘")).thenReturn(intent);
 
         ProjectTaskSearchResponse response = service.search("중요한 거 찾아줘");
 
         assertTrue(response.isIntentFallback());
-        assertEquals(3, response.getSuggestedQueries().size());
+        assertEquals(List.of("이번 주 마감 일정", "캘린더 반영 안 된 일정", "차단된 작업"), response.getSuggestedQueries());
         verifyNoInteractions(taskRepository, taskSyncStateResolver);
     }
 

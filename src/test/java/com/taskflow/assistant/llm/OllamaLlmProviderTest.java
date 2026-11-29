@@ -113,7 +113,7 @@ class OllamaLlmProviderTest {
         }
 
         @Test
-        @DisplayName("검색 의도는 전용 타임아웃을 넘으면 일시 장애로 끝난다")
+        @DisplayName("검색 의도는 전용 타임아웃을 넘으면 마감 초과(일시 장애)로 끝난다")
         void searchIntentTimeout() {
             server.respondAfter(2500, 200, OK_BODY);
             LlmRequest searchIntent =
@@ -123,7 +123,8 @@ class OllamaLlmProviderTest {
                     LlmCallException.class, () -> providerAt(server.baseUrl()).generate(searchIntent));
 
             assertThat(e).isNotNull();
-            assertThat(e.getErrorCode()).isEqualTo(ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE);
+            assertThat(e.getErrorCode()).isEqualTo(ErrorCode.LLM_TIMEOUT);
+            assertThat(e.isTemporary()).isTrue();
             assertThat(e.getLatencyMs()).isLessThan(2500);
         }
 

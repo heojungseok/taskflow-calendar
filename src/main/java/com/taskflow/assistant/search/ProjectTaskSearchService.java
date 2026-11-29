@@ -33,6 +33,7 @@ public class ProjectTaskSearchService {
 
     private static final int TASK_RESULT_LIMIT = 6;
     private static final int PROJECT_RESULT_LIMIT = 3;
+    private static final List<String> FALLBACK_SUGGESTED_QUERIES = List.of("이번 주 마감 일정", "캘린더 반영 안 된 일정", "차단된 작업");
 
     private final TaskRepository taskRepository;
     private final TaskSyncStateResolver taskSyncStateResolver;
@@ -77,7 +78,7 @@ public class ProjectTaskSearchService {
                     SearchIntentResponse.from(intent),
                     List.of(),
                     List.of(),
-                    truncateSuggestions(intent.getSuggestedQueries()));
+                    FALLBACK_SUGGESTED_QUERIES);
         }
 
         List<Task> tasks = taskRepository.findAllByDeletedFalseAndProject_OwnerUserId(userId);
@@ -155,13 +156,6 @@ public class ProjectTaskSearchService {
                     e.getErrorCode().getCode());
             return SearchIntentNormalizer.localIntent(query);
         }
-    }
-
-    private List<String> truncateSuggestions(List<String> suggestedQueries) {
-        if (suggestedQueries.isEmpty()) {
-            return List.of("이번 주 마감 일정", "캘린더 반영 안 된 일정", "차단된 작업");
-        }
-        return suggestedQueries.stream().limit(3).collect(Collectors.toList());
     }
 
     private List<RelatedProjectSearchResultResponse> buildRelatedProjects(List<ScoredTask> rankedTasks) {
