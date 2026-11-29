@@ -19,11 +19,13 @@ public class OllamaLlmProvider implements LlmProvider {
     private final OllamaLlmProperties properties;
     private final ObjectMapper objectMapper;
     private final OllamaChatModel chatModel;
+    private final OllamaChatModel searchIntentModel;
 
     public OllamaLlmProvider(OllamaLlmProperties properties, ObjectMapper objectMapper) {
         this.properties = properties;
         this.objectMapper = objectMapper;
-        this.chatModel = createModel();
+        this.chatModel = createModel(properties.getTimeoutSeconds());
+        this.searchIntentModel = createModel(properties.getSearchIntentTimeoutSeconds());
     }
 
     @Override
@@ -40,7 +42,8 @@ public class OllamaLlmProvider implements LlmProvider {
     public LlmResponse generate(LlmRequest request) {
         long startedAt = System.currentTimeMillis();
         try {
-            return SpringAiChat.call(chatModel, request, options(request));
+            OllamaChatModel model = request.feature() == LlmFeature.SEARCH_INTENT ? searchIntentModel : chatModel;
+            return SpringAiChat.call(model, request, options(request));
         } catch (RuntimeException e) {
             throw classify(e, System.currentTimeMillis() - startedAt);
         }
@@ -83,11 +86,11 @@ public class OllamaLlmProvider implements LlmProvider {
         return LlmCallException.of(ErrorCode.LLM_CONFIG_INVALID, "Ollama configuration is invalid", status, latencyMs);
     }
 
-    private OllamaChatModel createModel() {
+    private OllamaChatModel createModel(int timeoutSeconds) {
         HttpClient httpClient =
                 HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(Duration.ofSeconds(properties.getTimeoutSeconds()));
+        requestFactory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));
         OllamaApi api = OllamaApi.builder()
                 .baseUrl(properties.getBaseUrl())
                 .restClientBuilder(RestClient.builder().requestFactory(requestFactory))

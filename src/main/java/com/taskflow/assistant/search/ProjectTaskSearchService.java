@@ -4,6 +4,7 @@ import com.taskflow.assistant.search.dto.ProjectTaskSearchResponse;
 import com.taskflow.assistant.search.dto.RelatedProjectSearchResultResponse;
 import com.taskflow.assistant.search.dto.SearchIntentResponse;
 import com.taskflow.assistant.search.dto.TaskSearchResultItemResponse;
+import com.taskflow.assistant.search.exception.TaskSearchGenerationException;
 import com.taskflow.assistant.search.generator.TaskSearchIntentParser;
 import com.taskflow.calendarsync.outbox.TaskSyncSnapshot;
 import com.taskflow.calendarsync.outbox.TaskSyncStateResolver;
@@ -48,7 +49,7 @@ public class ProjectTaskSearchService {
                 .map(user -> user.getProvider() == Provider.DEMO)
                 .orElse(false);
         SearchIntent intent = SearchIntentNormalizer.normalizeIntent(
-                demo ? SearchIntentNormalizer.localIntent(query) : taskSearchIntentParser.parse(query));
+                demo ? SearchIntentNormalizer.localIntent(query) : parseIntent(query));
         log.info(
                 "Task search parsed intent. queryType={}, targetType={}, domainType={}, mainAction={}, genericCompanionRequired={}, relationPolicy={}, timeIntent={}, priorityIntent={}, syncIntent={}, overallConfidence={}",
                 intent.getQueryType(),
@@ -143,6 +144,17 @@ public class ProjectTaskSearchService {
                 taskResults,
                 relatedProjects,
                 List.of());
+    }
+
+    private SearchIntent parseIntent(String query) {
+        try {
+            return taskSearchIntentParser.parse(query);
+        } catch (TaskSearchGenerationException e) {
+            log.warn(
+                    "Task search continues without parsed intent. errorCode={}",
+                    e.getErrorCode().getCode());
+            return SearchIntentNormalizer.localIntent(query);
+        }
     }
 
     private List<String> truncateSuggestions(List<String> suggestedQueries) {

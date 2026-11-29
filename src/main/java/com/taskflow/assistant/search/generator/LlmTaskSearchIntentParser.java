@@ -46,29 +46,30 @@ public class LlmTaskSearchIntentParser implements TaskSearchIntentParser {
             response = llmClient.generate(request);
         } catch (LlmCallException e) {
             log.warn(
-                    "Gemini search intent request failed. statusCode={}, errorCode={}, latencyMs={}",
+                    "LLM search intent request failed. provider={}, statusCode={}, errorCode={}, latencyMs={}",
+                    llmClient.providerName(LlmFeature.SEARCH_INTENT),
                     e.getStatusCode(),
                     e.getErrorCode().getCode(),
                     e.getLatencyMs());
             throw new TaskSearchGenerationException(
-                    e.getErrorCode(), "Gemini search intent request failed: " + e.getMessage());
+                    e.getErrorCode(), "LLM search intent request failed: " + e.getMessage());
         }
         long latencyMs = System.currentTimeMillis() - startedAt;
 
         if (response.text() == null || response.text().isBlank()) {
             throw new TaskSearchGenerationException(
-                    ErrorCode.LLM_INVALID_RESPONSE, "Gemini search intent response did not contain text");
+                    ErrorCode.LLM_INVALID_RESPONSE, "LLM search intent response did not contain text");
         }
         JsonNode payload;
         try {
             payload = new LlmJsonReader(objectMapper).read(response.text());
         } catch (JacksonException e) {
             throw new TaskSearchGenerationException(
-                    ErrorCode.LLM_INVALID_RESPONSE, "Gemini search intent payload was not valid JSON");
+                    ErrorCode.LLM_INVALID_RESPONSE, "LLM search intent payload was not valid JSON");
         }
 
         log.info(
-                "Gemini search intent parsed. model={}, latencyMs={}, requestBodyLength={}",
+                "LLM search intent parsed. model={}, latencyMs={}, requestBodyLength={}",
                 response.model(),
                 latencyMs,
                 request.systemInstruction().length() + request.userPrompt().length());

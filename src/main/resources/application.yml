@@ -146,3 +146,4 @@ llm:
     keep-alive: ${OLLAMA_KEEP_ALIVE:10m}
     num-ctx: ${OLLAMA_NUM_CTX:8192}
     timeout-seconds: ${OLLAMA_TIMEOUT_SECONDS:60}
+    search-intent-timeout-seconds: ${OLLAMA_SEARCH_INTENT_TIMEOUT_SECONDS:8}
