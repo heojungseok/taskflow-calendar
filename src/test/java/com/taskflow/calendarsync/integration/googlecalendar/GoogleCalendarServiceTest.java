@@ -3,6 +3,7 @@ package com.taskflow.calendarsync.integration.googlecalendar;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -18,13 +19,15 @@ import com.taskflow.planning.task.TaskStatus;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
@@ -42,8 +45,16 @@ class GoogleCalendarServiceTest {
     @Mock
     private ObjectMapper objectMapper;
 
-    @InjectMocks
     private GoogleCalendarService googleCalendarService;
+
+    @BeforeEach
+    void setUp() {
+        googleCalendarService = new GoogleCalendarService(
+                googleCalendarClient,
+                taskRepository,
+                objectMapper,
+                new TransactionTemplate(mock(PlatformTransactionManager.class)));
+    }
 
     @Test
     @DisplayName("UPSERT 생성 시 Task.startAt을 Google 이벤트 시작 시각으로 사용한다")
@@ -106,8 +117,7 @@ class GoogleCalendarServiceTest {
         googleCalendarService.handle(outbox);
 
         verify(googleCalendarClient).createEvent(eq(USER_ID), org.mockito.ArgumentMatchers.any());
-        verify(taskRepository).save(task);
-        assertEquals("fresh-event", task.getCalendarEventId());
+        verify(taskRepository).updateCalendarEventIdOwnedBy(TASK_ID, "fresh-event", USER_ID);
     }
 
     @Test
