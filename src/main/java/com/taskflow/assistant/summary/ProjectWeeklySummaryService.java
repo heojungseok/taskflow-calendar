@@ -31,12 +31,11 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class ProjectWeeklySummaryService {
 
     private final ProjectRepository projectRepository;
@@ -47,6 +46,7 @@ public class ProjectWeeklySummaryService {
     private final LlmClient llmClient;
     private final UserRepository userRepository;
     private final Clock clock;
+    private final TransactionTemplate transactionTemplate;
     private final SummaryTaskSelector taskSelector = new SummaryTaskSelector();
 
     public WeeklySummaryResponse generateWeeklySummary(Long projectId) {
@@ -54,30 +54,15 @@ public class ProjectWeeklySummaryService {
     }
 
     public WeeklySummaryResponse generateWeeklySummary(Long projectId, boolean forceLive) {
-        Long userId = SecurityContextHelper.getCurrentUserId();
-        Project project = projectRepository
-                .findByIdAndOwnerUserId(projectId, userId)
-                .orElseThrow(() -> new ProjectNotFoundException(projectId));
-
-        List<Task> allTasks = taskRepository.findAllByProjectIdAndDeletedFalse(projectId);
-        LocalDate today = LocalDate.now(clock);
-        LocalDate weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-        LocalDate weekEnd = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
-        Instant generatedAt = Instant.now();
-        List<TaskSyncSnapshot> prioritizedTasks = taskSyncStateResolver.resolveAll(allTasks).stream()
-                .sorted(taskSelector.taskPriorityComparator(today))
-                .collect(Collectors.toList());
-        List<TaskSyncSnapshot> syncedTasks = prioritizedTasks.stream()
-                .filter(snapshot -> snapshot.getSyncState().isSynced())
-                .collect(Collectors.toList());
-        List<TaskSyncSnapshot> unsyncedTasks = prioritizedTasks.stream()
-                .filter(snapshot -> !snapshot.getSyncState().isSynced())
-                .collect(Collectors.toList());
-
-        if (userRepository
-                .findById(userId)
-                .map(user -> user.getProvider() == Provider.DEMO)
-                .orElse(false)) {
+        SummaryInput input = Objects.requireNonNull(transactionTemplate.execute(status -> load(projectId)));
+        Project project = input.project();
+        LocalDate weekStart = input.weekStart();
+        LocalDate weekEnd = input.weekEnd();
+        Instant generatedAt = input.generatedAt();
+        List<TaskSyncSnapshot> prioritizedTasks = input.prioritizedTasks();
+        List<TaskSyncSnapshot> syncedTasks = input.syncedTasks();
+        List<TaskSyncSnapshot> unsyncedTasks = input.unsyncedTasks();
+        if (input.demo()) {
             return buildDemoResponse(project, weekStart, weekEnd, generatedAt, syncedTasks, unsyncedTasks);
         }
 
@@ -88,29 +73,24 @@ public class ProjectWeeklySummaryService {
                 WeeklySummaryCacheKeys.exactCacheKey(projectId, weekStart, weekEnd, modelName, fingerprint);
         String latestCacheKey = WeeklySummaryCacheKeys.latestCacheKey(projectId, weekStart, weekEnd, modelName);
 
-        if (!forceLive && weeklySummaryCacheService.isEnabled()) {
-            WeeklySummaryResponse cached = weeklySummaryCacheService
-                    .find(exactCacheKey)
-                    .map(response -> response.withCacheStatus(WeeklySummaryCacheStatus.CACHE_HIT))
-                    .orElse(null);
-            if (cached != null) {
-                log.info(
-                        "Weekly summary cache hit. projectId={}, weekStart={}, cacheKey={}",
-                        projectId,
-                        weekStart,
-                        exactCacheKey);
-                return cached;
-            }
+        WeeklySummaryResponse cached = forceLive ? null : findCached(projectId, weekStart, exactCacheKey);
+        if (cached != null) {
+            return cached;
         }
 
+        return liveSummary(projectId, forceLive, input, exactCacheKey, latestCacheKey);
+    }
+
+    private WeeklySummaryResponse liveSummary(
+            Long projectId, boolean forceLive, SummaryInput input, String exactCacheKey, String latestCacheKey) {
         try {
             WeeklySummaryResponse liveResponse = buildResponse(
-                    project,
-                    weekStart,
-                    weekEnd,
-                    generatedAt,
-                    syncedTasks,
-                    unsyncedTasks,
+                    input.project(),
+                    input.weekStart(),
+                    input.weekEnd(),
+                    input.generatedAt(),
+                    input.syncedTasks(),
+                    input.unsyncedTasks(),
                     WeeklySummaryCacheStatus.LIVE);
 
             if (weeklySummaryCacheService.isEnabled()) {
@@ -118,7 +98,7 @@ public class ProjectWeeklySummaryService {
                 log.info(
                         "Weekly summary cache stored. projectId={}, weekStart={}, cacheKey={}",
                         projectId,
-                        weekStart,
+                        input.weekStart(),
                         exactCacheKey);
             }
 
@@ -138,6 +118,63 @@ public class ProjectWeeklySummaryService {
             throw e;
         }
     }
+
+    private WeeklySummaryResponse findCached(Long projectId, LocalDate weekStart, String exactCacheKey) {
+        if (!weeklySummaryCacheService.isEnabled()) {
+            return null;
+        }
+        WeeklySummaryResponse cached = weeklySummaryCacheService
+                .find(exactCacheKey)
+                .map(response -> response.withCacheStatus(WeeklySummaryCacheStatus.CACHE_HIT))
+                .orElse(null);
+        if (cached != null) {
+            log.info(
+                    "Weekly summary cache hit. projectId={}, weekStart={}, cacheKey={}",
+                    projectId,
+                    weekStart,
+                    exactCacheKey);
+        }
+        return cached;
+    }
+
+    private SummaryInput load(Long projectId) {
+        Long userId = SecurityContextHelper.getCurrentUserId();
+        Project project = projectRepository
+                .findByIdAndOwnerUserId(projectId, userId)
+                .orElseThrow(() -> new ProjectNotFoundException(projectId));
+        List<Task> allTasks = taskRepository.findAllByProjectIdAndDeletedFalse(projectId);
+        LocalDate today = LocalDate.now(clock);
+        List<TaskSyncSnapshot> prioritizedTasks = taskSyncStateResolver.resolveAll(allTasks).stream()
+                .sorted(taskSelector.taskPriorityComparator(today))
+                .collect(Collectors.toList());
+        boolean demo = userRepository
+                .findById(userId)
+                .map(user -> user.getProvider() == Provider.DEMO)
+                .orElse(false);
+        return new SummaryInput(
+                project,
+                today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)),
+                today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)),
+                Instant.now(),
+                prioritizedTasks,
+                prioritizedTasks.stream()
+                        .filter(snapshot -> snapshot.getSyncState().isSynced())
+                        .collect(Collectors.toList()),
+                prioritizedTasks.stream()
+                        .filter(snapshot -> !snapshot.getSyncState().isSynced())
+                        .collect(Collectors.toList()),
+                demo);
+    }
+
+    private record SummaryInput(
+            Project project,
+            LocalDate weekStart,
+            LocalDate weekEnd,
+            Instant generatedAt,
+            List<TaskSyncSnapshot> prioritizedTasks,
+            List<TaskSyncSnapshot> syncedTasks,
+            List<TaskSyncSnapshot> unsyncedTasks,
+            boolean demo) {}
 
     private WeeklySummaryResponse buildDemoResponse(
             Project project,

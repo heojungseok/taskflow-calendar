@@ -24,6 +24,7 @@ spring:
       connect-timeout: 5s
 
   jpa:
+    open-in-view: false
     hibernate:
       # 배포에서는 validate로 내린다. update는 운영 스키마를 말없이 바꾼다.
       ddl-auto: ${JPA_DDL_AUTO:update}

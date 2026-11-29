@@ -87,7 +87,8 @@ class DemoAiIsolationTest {
                 cache,
                 FakeLlmProvider.returning("{}").client(),
                 users,
-                Clock.system(TimeZones.SERVICE_ZONE));
+                Clock.system(TimeZones.SERVICE_ZONE),
+                new TransactionTemplate(mock(PlatformTransactionManager.class)));
 
         assertEquals(
                 WeeklySummaryCacheStatus.DEMO_LOCAL,
@@ -115,7 +116,8 @@ class DemoAiIsolationTest {
                 cache,
                 FakeLlmProvider.returning("{}").client(),
                 users,
-                Clock.system(TimeZones.SERVICE_ZONE));
+                Clock.system(TimeZones.SERVICE_ZONE),
+                new TransactionTemplate(mock(PlatformTransactionManager.class)));
 
         assertEquals(
                 TaskRecommendationCacheStatus.DEMO_LOCAL,

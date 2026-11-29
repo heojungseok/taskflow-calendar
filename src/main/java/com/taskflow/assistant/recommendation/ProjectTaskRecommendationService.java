@@ -31,16 +31,16 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class ProjectTaskRecommendationService {
 
     private static final int MAX_CANDIDATE_COUNT = 8;
@@ -56,24 +56,15 @@ public class ProjectTaskRecommendationService {
     private final LlmClient llmClient;
     private final UserRepository userRepository;
     private final Clock clock;
+    private final TransactionTemplate transactionTemplate;
 
     public ProjectTaskRecommendationResponse getRecommendations(Long projectId) {
-        Long userId = SecurityContextHelper.getCurrentUserId();
-        Project project = projectRepository
-                .findByIdAndOwnerUserId(projectId, userId)
-                .orElseThrow(() -> new ProjectNotFoundException(projectId));
-        boolean demo = userRepository
-                .findById(userId)
-                .map(user -> user.getProvider() == Provider.DEMO)
-                .orElse(false);
-
-        LocalDate today = LocalDate.now(clock);
-        Instant generatedAt = Instant.now();
-        List<Task> eligibleTasks = taskRepository.findAllByProjectIdAndDeletedFalse(projectId).stream()
-                .filter(task -> task.getStatus() != TaskStatus.DONE)
-                .collect(Collectors.toList());
-
-        if (eligibleTasks.isEmpty()) {
+        RecommendationInput input = Objects.requireNonNull(transactionTemplate.execute(status -> load(projectId)));
+        Project project = input.project();
+        boolean demo = input.demo();
+        Instant generatedAt = input.generatedAt();
+        LocalDate today = input.today();
+        if (input.prioritizedSnapshots().isEmpty()) {
             return ProjectTaskRecommendationResponse.of(
                     project,
                     generatedAt,
@@ -82,27 +73,14 @@ public class ProjectTaskRecommendationService {
                     0,
                     List.of());
         }
-
-        List<TaskSyncSnapshot> prioritizedSnapshots = taskSyncStateResolver.resolveAll(eligibleTasks).stream()
-                .sorted(candidateComparator(today))
-                .collect(Collectors.toList());
-
+        List<TaskSyncSnapshot> prioritizedSnapshots = input.prioritizedSnapshots();
         int recommendationCount =
                 Math.min(MAX_RECOMMENDATION_COUNT, Math.max(1, (int) Math.ceil(prioritizedSnapshots.size() * 0.3d)));
         List<TaskSyncSnapshot> candidates =
                 prioritizedSnapshots.stream().limit(MAX_CANDIDATE_COUNT).collect(Collectors.toList());
 
         if (demo) {
-            List<TaskRecommendationItemResult> localItems = candidates.stream()
-                    .limit(recommendationCount)
-                    .map(candidate -> TaskRecommendationItemResult.of(
-                            candidate.getTask().getId(),
-                            "DEMO",
-                            candidate.getTask().getStatus().name(),
-                            "현재 상태와 마감일 기준 로컬 추천"))
-                    .collect(Collectors.toList());
-            return buildResponse(project, generatedAt, prioritizedSnapshots.size(), candidates, localItems)
-                    .withCacheStatus(TaskRecommendationCacheStatus.DEMO_LOCAL);
+            return demoRecommendations(input, candidates, recommendationCount);
         }
 
         String cacheKey = TaskRecommendationCacheKeys.cacheKey(
@@ -119,8 +97,8 @@ public class ProjectTaskRecommendationService {
 
         TaskRecommendationGenerationResult generated =
                 taskRecommendationGenerator.generate(project, candidates, recommendationCount, today);
-        ProjectTaskRecommendationResponse response =
-                buildResponse(project, generatedAt, prioritizedSnapshots.size(), candidates, generated.getItems());
+        ProjectTaskRecommendationResponse response = buildResponse(
+                project, generatedAt, prioritizedSnapshots.size(), candidates, generated.getItems(), today);
 
         if (taskRecommendationCacheService.isEnabled()) {
             taskRecommendationCacheService.save(cacheKey, response);
@@ -129,15 +107,61 @@ public class ProjectTaskRecommendationService {
         return response;
     }
 
+    private ProjectTaskRecommendationResponse demoRecommendations(
+            RecommendationInput input, List<TaskSyncSnapshot> candidates, int recommendationCount) {
+        List<TaskRecommendationItemResult> localItems = candidates.stream()
+                .limit(recommendationCount)
+                .map(candidate -> TaskRecommendationItemResult.of(
+                        candidate.getTask().getId(),
+                        "DEMO",
+                        candidate.getTask().getStatus().name(),
+                        "현재 상태와 마감일 기준 로컬 추천"))
+                .collect(Collectors.toList());
+        return buildResponse(
+                        input.project(),
+                        input.generatedAt(),
+                        input.prioritizedSnapshots().size(),
+                        candidates,
+                        localItems,
+                        input.today())
+                .withCacheStatus(TaskRecommendationCacheStatus.DEMO_LOCAL);
+    }
+
+    private RecommendationInput load(Long projectId) {
+        Long userId = SecurityContextHelper.getCurrentUserId();
+        Project project = projectRepository
+                .findByIdAndOwnerUserId(projectId, userId)
+                .orElseThrow(() -> new ProjectNotFoundException(projectId));
+        boolean demo = userRepository
+                .findById(userId)
+                .map(user -> user.getProvider() == Provider.DEMO)
+                .orElse(false);
+        LocalDate today = LocalDate.now(clock);
+        List<Task> eligibleTasks = taskRepository.findAllByProjectIdAndDeletedFalse(projectId).stream()
+                .filter(task -> task.getStatus() != TaskStatus.DONE)
+                .collect(Collectors.toList());
+        List<TaskSyncSnapshot> prioritizedSnapshots = taskSyncStateResolver.resolveAll(eligibleTasks).stream()
+                .sorted(candidateComparator(today))
+                .collect(Collectors.toList());
+        return new RecommendationInput(project, demo, today, Instant.now(), prioritizedSnapshots);
+    }
+
+    private record RecommendationInput(
+            Project project,
+            boolean demo,
+            LocalDate today,
+            Instant generatedAt,
+            List<TaskSyncSnapshot> prioritizedSnapshots) {}
+
     private ProjectTaskRecommendationResponse buildResponse(
             Project project,
             Instant generatedAt,
             int totalEligibleTaskCount,
             List<TaskSyncSnapshot> candidates,
-            List<TaskRecommendationItemResult> generatedItems) {
+            List<TaskRecommendationItemResult> generatedItems,
+            LocalDate today) {
         Map<Long, TaskSyncSnapshot> candidateMap = new LinkedHashMap<>();
         Map<Long, Integer> candidateScoreMap = new LinkedHashMap<>();
-        LocalDate today = LocalDate.now(clock);
         for (TaskSyncSnapshot candidate : candidates) {
             Long taskId = candidate.getTask().getId();
             candidateMap.put(taskId, candidate);
