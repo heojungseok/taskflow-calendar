@@ -9,8 +9,6 @@ import com.taskflow.assistant.search.generator.TaskSearchIntentParser;
 import com.taskflow.calendarsync.outbox.TaskSyncSnapshot;
 import com.taskflow.calendarsync.outbox.TaskSyncStateResolver;
 import com.taskflow.identity.security.SecurityContextHelper;
-import com.taskflow.identity.user.Provider;
-import com.taskflow.identity.user.UserRepository;
 import com.taskflow.planning.task.Task;
 import com.taskflow.planning.task.TaskRepository;
 import java.time.Clock;
@@ -23,7 +21,7 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @RequiredArgsConstructor
@@ -39,16 +37,12 @@ public class ProjectTaskSearchService {
     private final TaskSyncStateResolver taskSyncStateResolver;
     private final TaskSearchIntentParser taskSearchIntentParser;
     private final TaskSearchEmbeddingService taskSearchEmbeddingService;
-    private final UserRepository userRepository;
+    private final TransactionTemplate transactionTemplate;
     private final Clock clock;
 
-    @Transactional
     public ProjectTaskSearchResponse search(String query) {
         Long userId = SecurityContextHelper.getCurrentUserId();
-        boolean demo = userRepository
-                .findById(userId)
-                .map(user -> user.getProvider() == Provider.DEMO)
-                .orElse(false);
+        boolean demo = SecurityContextHelper.isCurrentUserDemo();
         SearchIntent intent = SearchIntentNormalizer.normalizeIntent(
                 demo ? SearchIntentNormalizer.localIntent(query) : parseIntent(query));
         log.info(
@@ -81,6 +75,10 @@ public class ProjectTaskSearchService {
                     FALLBACK_SUGGESTED_QUERIES);
         }
 
+        return transactionTemplate.execute(status -> rank(query, userId, demo, intent));
+    }
+
+    private ProjectTaskSearchResponse rank(String query, Long userId, boolean demo, SearchIntent intent) {
         List<Task> tasks = taskRepository.findAllByDeletedFalseAndProject_OwnerUserId(userId);
         if (!demo) {
             taskSearchEmbeddingService.ensureEmbeddings(tasks);

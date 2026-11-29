@@ -1,11 +1,26 @@
 package com.taskflow.identity.security;
 
 import com.taskflow.common.exception.UnauthorizedException;
+import com.taskflow.identity.user.Provider;
+import java.util.List;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 public class SecurityContextHelper {
+
+    private static final GrantedAuthority DEMO = new SimpleGrantedAuthority("DEMO");
+
+    public static List<GrantedAuthority> authoritiesOf(Provider provider) {
+        return provider == Provider.DEMO ? List.of(DEMO) : List.of();
+    }
+
+    public static boolean isCurrentUserDemo() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        return authentication != null && authentication.getAuthorities().contains(DEMO);
+    }
 
     /**
      * 현재 인증된 사용자의 userId를 반환

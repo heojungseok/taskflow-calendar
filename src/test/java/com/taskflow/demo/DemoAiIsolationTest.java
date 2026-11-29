@@ -25,6 +25,8 @@ import com.taskflow.assistant.summary.dto.WeeklySummaryCacheStatus;
 import com.taskflow.assistant.summary.generator.WeeklySummaryGenerator;
 import com.taskflow.calendarsync.outbox.TaskSyncStateResolver;
 import com.taskflow.common.TimeZones;
+import com.taskflow.identity.security.SecurityContextHelper;
+import com.taskflow.identity.user.Provider;
 import com.taskflow.identity.user.User;
 import com.taskflow.identity.user.UserRepository;
 import com.taskflow.observability.TaskFlowMetrics;
@@ -43,6 +45,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class DemoAiIsolationTest {
 
@@ -125,13 +129,19 @@ class DemoAiIsolationTest {
         TaskSyncStateResolver sync = mock(TaskSyncStateResolver.class);
         TaskSearchIntentParser parser = mock(TaskSearchIntentParser.class);
         TaskSearchEmbeddingService embeddings = mock(TaskSearchEmbeddingService.class);
-        UserRepository users = mock(UserRepository.class);
-        given(users.findById(userId)).willReturn(Optional.of(demo));
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken(
+                        userId, null, SecurityContextHelper.authoritiesOf(Provider.DEMO)));
         given(tasks.findAllByDeletedFalseAndProject_OwnerUserId(userId)).willReturn(List.of());
         given(sync.resolveAll(List.of())).willReturn(List.of());
 
         ProjectTaskSearchService service = new ProjectTaskSearchService(
-                tasks, sync, parser, embeddings, users, Clock.system(TimeZones.SERVICE_ZONE));
+                tasks,
+                sync,
+                parser,
+                embeddings,
+                new TransactionTemplate(mock(PlatformTransactionManager.class)),
+                Clock.system(TimeZones.SERVICE_ZONE));
 
         assertEquals(SemanticSearchStatus.DISABLED, service.search("데모").getSemanticStatus());
         verifyNoInteractions(parser, embeddings);
