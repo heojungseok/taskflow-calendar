@@ -4,6 +4,7 @@ import com.taskflow.assistant.llm.LlmCallException;
 import com.taskflow.assistant.search.exception.TaskSearchGenerationException;
 import com.taskflow.common.ErrorCode;
 import com.taskflow.identity.user.Provider;
+import com.taskflow.identity.user.User;
 import com.taskflow.identity.user.UserRepository;
 import com.taskflow.observability.TaskFlowMetrics;
 import com.taskflow.planning.task.Task;
@@ -20,8 +21,9 @@ import org.springframework.ai.embedding.Embedding;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.embedding.EmbeddingRequest;
 import org.springframework.ai.embedding.EmbeddingResponse;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @RequiredArgsConstructor
@@ -35,6 +37,8 @@ public class TaskSearchEmbeddingService {
     private final UserRepository userRepository;
     private final TaskFlowMetrics metrics;
     private final EmbeddingModel embeddingModel;
+    private final TransactionTemplate transactionTemplate;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * 의미 검색이 왜 안 도는지까지 알려준다.
@@ -56,7 +60,7 @@ public class TaskSearchEmbeddingService {
         return semanticStatus() == SemanticSearchStatus.READY;
     }
 
-    public void ensureEmbeddings(List<Task> tasks) {
+    public void requestRefreshOfStale(List<Task> tasks) {
         if (!isSemanticEnabled() || tasks.isEmpty() || isDemoOwned(tasks.get(0))) {
             return;
         }
@@ -64,15 +68,18 @@ public class TaskSearchEmbeddingService {
         Map<Long, String> hashes = embeddingStore.findHashesByTaskIds(
                 tasks.stream().map(Task::getId).collect(Collectors.toList()));
 
-        List<TaskDocument> staleDocuments = tasks.stream()
+        List<Long> staleTaskIds = tasks.stream()
                 .map(this::toDocument)
                 .filter(document -> !document.textHash.equals(hashes.get(document.taskId)))
+                .map(document -> document.taskId)
                 .collect(Collectors.toList());
 
-        if (staleDocuments.isEmpty()) {
-            return;
+        if (!staleTaskIds.isEmpty()) {
+            eventPublisher.publishEvent(new TaskEmbeddingRefreshRequested(staleTaskIds));
         }
+    }
 
+    private void embedAndStore(List<TaskDocument> staleDocuments) {
         int batchSize = Math.max(1, properties.getEmbeddingBatchSize());
         for (int i = 0; i < staleDocuments.size(); i += batchSize) {
             List<TaskDocument> batch = staleDocuments.subList(i, Math.min(i + batchSize, staleDocuments.size()));
@@ -86,6 +93,15 @@ public class TaskSearchEmbeddingService {
         log.info("Task search embeddings refreshed. refreshedCount={}", staleDocuments.size());
     }
 
+    private Set<Long> demoOwnerIds(List<Task> tasks) {
+        Set<Long> ownerIds =
+                tasks.stream().map(task -> task.getProject().getOwnerUserId()).collect(Collectors.toSet());
+        return userRepository.findAllById(ownerIds).stream()
+                .filter(user -> user.getProvider() == Provider.DEMO)
+                .map(User::getId)
+                .collect(Collectors.toSet());
+    }
+
     private boolean isDemoOwned(Task task) {
         return userRepository
                 .findById(task.getProject().getOwnerUserId())
@@ -93,19 +109,50 @@ public class TaskSearchEmbeddingService {
                 .orElse(false);
     }
 
-    @Transactional(readOnly = true)
-    public void refreshTask(Long taskId) {
-        if (!isSemanticEnabled()) {
+    public void refreshTasks(List<Long> taskIds) {
+        if (taskIds.isEmpty() || !isSemanticEnabled()) {
             return;
         }
 
-        taskRepository
-                .findByIdAndDeletedFalse(taskId)
-                .ifPresentOrElse(task -> ensureEmbeddings(List.of(task)), () -> embeddingStore.delete(taskId));
+        RefreshPlan plan = transactionTemplate.execute(status -> planRefresh(taskIds));
+        plan.deletedTaskIds.forEach(embeddingStore::delete);
+        if (!plan.staleDocuments.isEmpty()) {
+            embedAndStore(plan.staleDocuments);
+        }
+    }
+
+    private RefreshPlan planRefresh(List<Long> taskIds) {
+        List<Task> tasks = taskRepository.findAllByIdInAndDeletedFalse(taskIds);
+        Set<Long> liveTaskIds = tasks.stream().map(Task::getId).collect(Collectors.toSet());
+        List<Long> deletedTaskIds =
+                taskIds.stream().filter(id -> !liveTaskIds.contains(id)).collect(Collectors.toList());
+        Set<Long> demoOwnerIds = demoOwnerIds(tasks);
+        List<TaskDocument> documents = tasks.stream()
+                .filter(task -> !demoOwnerIds.contains(task.getProject().getOwnerUserId()))
+                .map(this::toDocument)
+                .collect(Collectors.toList());
+        Map<Long, String> hashes = embeddingStore.findHashesByTaskIds(
+                documents.stream().map(document -> document.taskId).collect(Collectors.toList()));
+        List<TaskDocument> stale = documents.stream()
+                .filter(document -> !document.textHash.equals(hashes.get(document.taskId)))
+                .collect(Collectors.toList());
+        return new RefreshPlan(deletedTaskIds, stale);
     }
 
     public void deleteTask(Long taskId) {
         embeddingStore.delete(taskId);
+    }
+
+    public SemanticQuery embedQuery(String rawQuery) {
+        SemanticSearchStatus status = semanticStatus();
+        if (status != SemanticSearchStatus.READY) {
+            return new SemanticQuery(List.of(), status);
+        }
+        List<List<Double>> vectors = embedDocuments(List.of(rawQuery));
+        if (vectors.isEmpty()) {
+            return new SemanticQuery(List.of(), SemanticSearchStatus.UNAVAILABLE);
+        }
+        return new SemanticQuery(vectors.get(0), status);
     }
 
     /**
@@ -116,26 +163,15 @@ public class TaskSearchEmbeddingService {
      * 쿼터가 소진돼 어휘 검색만 도는 상태가 READY로 보고된다.
      * 실패를 아는 지점이 값을 만드는 지점이어야 한다.
      */
-    public SemanticSearchResult searchSimilarities(SearchIntent intent) {
-        SemanticSearchStatus status = semanticStatus();
-        if (status != SemanticSearchStatus.READY) {
-            return new SemanticSearchResult(Map.of(), status);
-        }
-
-        List<Double> queryEmbedding = embedQuery(buildSemanticQueryText(intent));
-        if (queryEmbedding.isEmpty()) {
-            return new SemanticSearchResult(Map.of(), SemanticSearchStatus.UNAVAILABLE);
+    public SemanticSearchResult searchSimilarities(SemanticQuery query, Long ownerUserId) {
+        if (query.vector().isEmpty()) {
+            return new SemanticSearchResult(Map.of(), query.status());
         }
 
         Map<Long, Double> similarities =
-                embeddingStore.searchSimilar(queryEmbedding, properties.getSemanticCandidateLimit());
+                embeddingStore.searchSimilar(query.vector(), properties.getSemanticCandidateLimit(), ownerUserId);
         // 쿼리 도중 스토어가 죽었을 수 있으므로 여기서 다시 읽는다.
         return new SemanticSearchResult(similarities, semanticStatus());
-    }
-
-    private List<Double> embedQuery(String text) {
-        List<List<Double>> vectors = embedDocuments(List.of(text));
-        return vectors.isEmpty() ? List.of() : vectors.get(0);
     }
 
     private List<List<Double>> embedDocuments(List<String> documents) {
@@ -197,33 +233,6 @@ public class TaskSearchEmbeddingService {
         return new TaskDocument(task.getId(), sourceText, sha256(sourceText));
     }
 
-    private String buildSemanticQueryText(SearchIntent intent) {
-        List<String> parts = new ArrayList<>();
-        parts.add(intent.getRawQuery());
-        if (!intent.getTopicTerms().isEmpty()) {
-            parts.add("topic " + String.join(" ", intent.getTopicTerms()));
-        }
-        if (intent.getMainAction() != SearchActionIntent.UNKNOWN) {
-            parts.add("main_action " + intent.getMainAction().name().toLowerCase(Locale.ROOT));
-        }
-        if (!intent.getSecondaryActions().isEmpty()) {
-            parts.add("secondary_actions "
-                    + intent.getSecondaryActions().stream()
-                            .map(value -> value.name().toLowerCase(Locale.ROOT))
-                            .collect(Collectors.joining(" ")));
-        }
-        if (!intent.getParticipantTerms().isEmpty()) {
-            parts.add("participants " + String.join(" ", intent.getParticipantTerms()));
-        }
-        if (!intent.getLocationTerms().isEmpty()) {
-            parts.add("locations " + String.join(" ", intent.getLocationTerms()));
-        }
-        parts.add("relation_policy " + intent.getRelationPolicy().name().toLowerCase(Locale.ROOT));
-        parts.add("domain " + intent.getDomainType().name().toLowerCase(Locale.ROOT));
-        parts.add("time " + intent.getTimeIntent().name().toLowerCase(Locale.ROOT));
-        return String.join("\n", parts);
-    }
-
     private String normalize(String value) {
         if (value == null || value.isBlank()) {
             return "";
@@ -251,4 +260,6 @@ public class TaskSearchEmbeddingService {
             this.textHash = textHash;
         }
     }
+
+    private record RefreshPlan(List<Long> deletedTaskIds, List<TaskDocument> staleDocuments) {}
 }

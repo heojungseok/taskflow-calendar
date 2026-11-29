@@ -1,6 +1,7 @@
 package com.taskflow.assistant.search;
 
 import jakarta.annotation.PostConstruct;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -11,6 +12,9 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.TransientDataAccessException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -126,13 +130,29 @@ public class TaskSearchEmbeddingStore {
                     textHash,
                     toVectorLiteral(embedding),
                     Timestamp.valueOf(LocalDateTime.now(ZoneOffset.UTC)));
+        } catch (DataIntegrityViolationException e) {
+            if (isForeignKeyViolation(e)) {
+                log.info("Task search vector upsert skipped because the task no longer exists. taskId={}", taskId);
+                return;
+            }
+            disableAfterUpsertFailure(taskId, e);
+        } catch (CannotGetJdbcConnectionException | TransientDataAccessException e) {
+            log.warn("Task search vector upsert failed transiently. taskId={}, message={}", taskId, e.getMessage());
         } catch (DataAccessException e) {
-            available.set(false);
-            log.warn(
-                    "Task search vector upsert failed. Semantic search disabled. taskId={}, message={}",
-                    taskId,
-                    e.getMessage());
+            disableAfterUpsertFailure(taskId, e);
         }
+    }
+
+    private void disableAfterUpsertFailure(Long taskId, DataAccessException e) {
+        available.set(false);
+        log.warn(
+                "Task search vector upsert failed. Semantic search disabled. taskId={}, message={}",
+                taskId,
+                e.getMessage());
+    }
+
+    private boolean isForeignKeyViolation(DataIntegrityViolationException e) {
+        return e.getRootCause() instanceof SQLException sql && "23503".equals(sql.getSQLState());
     }
 
     public void delete(Long taskId) {
@@ -142,6 +162,8 @@ public class TaskSearchEmbeddingStore {
 
         try {
             jdbcTemplate.update("DELETE FROM task_search_embeddings WHERE task_id = ?", taskId);
+        } catch (CannotGetJdbcConnectionException | TransientDataAccessException e) {
+            log.warn("Task search vector delete failed transiently. taskId={}, message={}", taskId, e.getMessage());
         } catch (DataAccessException e) {
             available.set(false);
             log.warn(
@@ -151,7 +173,7 @@ public class TaskSearchEmbeddingStore {
         }
     }
 
-    public Map<Long, Double> searchSimilar(List<Double> queryEmbedding, int limit) {
+    public Map<Long, Double> searchSimilar(List<Double> queryEmbedding, int limit, Long ownerUserId) {
         if (!isAvailable() || queryEmbedding.isEmpty()) {
             return Map.of();
         }
@@ -165,11 +187,13 @@ public class TaskSearchEmbeddingStore {
 
         try {
             List<SemanticMatch> matches = jdbcTemplate.query(
-                    "SELECT task_id, GREATEST(0, 1 - (embedding <=> CAST(? AS vector))) AS similarity "
-                            + "FROM task_search_embeddings "
-                            + "ORDER BY embedding <=> CAST(? AS vector) "
+                    "SELECT e.task_id, GREATEST(0, 1 - (e.embedding <=> CAST(? AS vector))) AS similarity "
+                            + "FROM task_search_embeddings e "
+                            + "JOIN tasks t ON t.id = e.task_id AND t.deleted = false "
+                            + "JOIN projects p ON p.id = t.project_id AND p.owner_user_id = ? "
+                            + "ORDER BY e.embedding <=> CAST(? AS vector) "
                             + "LIMIT ?",
-                    new Object[] {toVectorLiteral(queryEmbedding), toVectorLiteral(queryEmbedding), limit},
+                    new Object[] {toVectorLiteral(queryEmbedding), ownerUserId, toVectorLiteral(queryEmbedding), limit},
                     (rs, rowNum) -> new SemanticMatch(rs.getLong("task_id"), rs.getDouble("similarity")));
             Map<Long, Double> result = new HashMap<>();
             for (SemanticMatch match : matches) {

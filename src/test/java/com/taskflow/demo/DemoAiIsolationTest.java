@@ -1,6 +1,7 @@
 package com.taskflow.demo;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -39,12 +40,14 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -150,7 +153,7 @@ class DemoAiIsolationTest {
     }
 
     @Test
-    void afterCommitEmbeddingRefreshSkipsDemoOwner() {
+    void searchRefreshRequestSkipsDemoOwner() {
         GeminiSearchProperties properties = new GeminiSearchProperties();
         properties.setSemanticEnabled(true);
         properties.setApiKey("test-key");
@@ -163,11 +166,50 @@ class DemoAiIsolationTest {
         EmbeddingModel embeddingModel = mock(EmbeddingModel.class);
 
         TaskSearchEmbeddingService service = new TaskSearchEmbeddingService(
-                properties, store, tasks, users, new TaskFlowMetrics(new SimpleMeterRegistry()), embeddingModel);
+                properties,
+                store,
+                tasks,
+                users,
+                new TaskFlowMetrics(new SimpleMeterRegistry()),
+                embeddingModel,
+                null,
+                null);
 
-        service.ensureEmbeddings(List.of(task));
+        service.requestRefreshOfStale(List.of(task));
 
         verify(store, never()).findHashesByTaskIds(anyList());
         verifyNoInteractions(embeddingModel);
+    }
+
+    @Test
+    void embeddingRefreshByTaskIdSkipsDemoOwner() {
+        GeminiSearchProperties properties = new GeminiSearchProperties();
+        properties.setSemanticEnabled(true);
+        properties.setApiKey("test-key");
+        TaskSearchEmbeddingStore store = mock(TaskSearchEmbeddingStore.class);
+        TaskRepository tasks = mock(TaskRepository.class);
+        UserRepository users = mock(UserRepository.class);
+        Task task = Task.createTask(project, "Demo", null, null, null, null, false);
+        given(store.isAvailable()).willReturn(true);
+        ReflectionTestUtils.setField(task, "id", 7L);
+        ReflectionTestUtils.setField(demo, "id", userId);
+        given(users.findAllById(Set.of(userId))).willReturn(List.of(demo));
+        given(tasks.findAllByIdInAndDeletedFalse(List.of(7L))).willReturn(List.of(task));
+        EmbeddingModel embeddingModel = mock(EmbeddingModel.class);
+
+        TaskSearchEmbeddingService service = new TaskSearchEmbeddingService(
+                properties,
+                store,
+                tasks,
+                users,
+                new TaskFlowMetrics(new SimpleMeterRegistry()),
+                embeddingModel,
+                new TransactionTemplate(mock(PlatformTransactionManager.class)),
+                null);
+
+        service.refreshTasks(List.of(7L));
+
+        verifyNoInteractions(embeddingModel);
+        verify(store, never()).upsert(any(), any(), any(), anyList());
     }
 }

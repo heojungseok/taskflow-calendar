@@ -75,16 +75,20 @@ public class ProjectTaskSearchService {
                     FALLBACK_SUGGESTED_QUERIES);
         }
 
-        return transactionTemplate.execute(status -> rank(query, userId, liveAi, intent));
+        SemanticQuery semanticQuery = liveAi
+                ? taskSearchEmbeddingService.embedQuery(query)
+                : new SemanticQuery(List.of(), SemanticSearchStatus.DISABLED);
+        return transactionTemplate.execute(status -> rank(query, userId, liveAi, intent, semanticQuery));
     }
 
-    private ProjectTaskSearchResponse rank(String query, Long userId, boolean liveAi, SearchIntent intent) {
+    private ProjectTaskSearchResponse rank(
+            String query, Long userId, boolean liveAi, SearchIntent intent, SemanticQuery semanticQuery) {
         List<Task> tasks = taskRepository.findAllByDeletedFalseAndProject_OwnerUserId(userId);
         if (liveAi) {
-            taskSearchEmbeddingService.ensureEmbeddings(tasks);
+            taskSearchEmbeddingService.requestRefreshOfStale(tasks);
         }
         SemanticSearchResult semanticResult = liveAi
-                ? taskSearchEmbeddingService.searchSimilarities(intent)
+                ? taskSearchEmbeddingService.searchSimilarities(semanticQuery, userId)
                 : new SemanticSearchResult(Map.of(), SemanticSearchStatus.DISABLED);
         List<ScoredTask> rankedTasks = scoreAndSort(tasks, intent, semanticResult.similarities());
         logTopCandidates(rankedTasks);
