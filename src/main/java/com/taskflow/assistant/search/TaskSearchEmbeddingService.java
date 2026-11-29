@@ -4,6 +4,7 @@ import com.taskflow.assistant.llm.LlmCallException;
 import com.taskflow.assistant.search.exception.TaskSearchGenerationException;
 import com.taskflow.common.ErrorCode;
 import com.taskflow.identity.user.Provider;
+import com.taskflow.identity.user.User;
 import com.taskflow.identity.user.UserRepository;
 import com.taskflow.observability.TaskFlowMetrics;
 import com.taskflow.planning.task.Task;
@@ -92,6 +93,15 @@ public class TaskSearchEmbeddingService {
         log.info("Task search embeddings refreshed. refreshedCount={}", staleDocuments.size());
     }
 
+    private Set<Long> demoOwnerIds(List<Task> tasks) {
+        Set<Long> ownerIds =
+                tasks.stream().map(task -> task.getProject().getOwnerUserId()).collect(Collectors.toSet());
+        return userRepository.findAllById(ownerIds).stream()
+                .filter(user -> user.getProvider() == Provider.DEMO)
+                .map(User::getId)
+                .collect(Collectors.toSet());
+    }
+
     private boolean isDemoOwned(Task task) {
         return userRepository
                 .findById(task.getProject().getOwnerUserId())
@@ -112,16 +122,15 @@ public class TaskSearchEmbeddingService {
     }
 
     private RefreshPlan planRefresh(List<Long> taskIds) {
-        List<Long> deletedTaskIds = new ArrayList<>();
-        List<TaskDocument> documents = new ArrayList<>();
-        for (Long taskId : taskIds) {
-            Optional<Task> task = taskRepository.findByIdAndDeletedFalse(taskId);
-            if (task.isEmpty()) {
-                deletedTaskIds.add(taskId);
-            } else if (!isDemoOwned(task.get())) {
-                documents.add(toDocument(task.get()));
-            }
-        }
+        List<Task> tasks = taskRepository.findAllByIdInAndDeletedFalse(taskIds);
+        Set<Long> liveTaskIds = tasks.stream().map(Task::getId).collect(Collectors.toSet());
+        List<Long> deletedTaskIds =
+                taskIds.stream().filter(id -> !liveTaskIds.contains(id)).collect(Collectors.toList());
+        Set<Long> demoOwnerIds = demoOwnerIds(tasks);
+        List<TaskDocument> documents = tasks.stream()
+                .filter(task -> !demoOwnerIds.contains(task.getProject().getOwnerUserId()))
+                .map(this::toDocument)
+                .collect(Collectors.toList());
         Map<Long, String> hashes = embeddingStore.findHashesByTaskIds(
                 documents.stream().map(document -> document.taskId).collect(Collectors.toList()));
         List<TaskDocument> stale = documents.stream()

@@ -40,12 +40,14 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -189,8 +191,10 @@ class DemoAiIsolationTest {
         UserRepository users = mock(UserRepository.class);
         Task task = Task.createTask(project, "Demo", null, null, null, null, false);
         given(store.isAvailable()).willReturn(true);
-        given(users.findById(userId)).willReturn(Optional.of(demo));
-        given(tasks.findByIdAndDeletedFalse(7L)).willReturn(Optional.of(task));
+        ReflectionTestUtils.setField(task, "id", 7L);
+        ReflectionTestUtils.setField(demo, "id", userId);
+        given(users.findAllById(Set.of(userId))).willReturn(List.of(demo));
+        given(tasks.findAllByIdInAndDeletedFalse(List.of(7L))).willReturn(List.of(task));
         EmbeddingModel embeddingModel = mock(EmbeddingModel.class);
 
         TaskSearchEmbeddingService service = new TaskSearchEmbeddingService(
