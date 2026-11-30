@@ -31,7 +31,7 @@ class LlmTaskSearchIntentParserTest {
         SearchIntent intent = parser.parse("이번 주 배포");
 
         assertThat(intent.getTargetType()).isEqualTo(SearchTargetType.TASK);
-        assertThat(registry.get("gemini_calls_total")
+        assertThat(registry.get("taskflow_llm_calls_total")
                         .tags("feature", "search_intent", "provider", "ollama")
                         .tag("outcome", "success")
                         .counter()
@@ -65,11 +65,11 @@ class LlmTaskSearchIntentParserTest {
     @DisplayName("제공자 오류는 같은 ErrorCode로 넘긴다")
     void mapsProviderFailure() {
         provider.failWith(new LlmCallException(
-                ErrorCode.LLM_RATE_LIMITED_TEMPORARY, "limited", 429, 10, null, null, null, List.of()));
+                ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE, "unavailable", 503, 10, null, null, null, List.of()));
 
         assertThatThrownBy(() -> parser.parse("배포"))
                 .isInstanceOfSatisfying(
                         TaskSearchGenerationException.class,
-                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.LLM_RATE_LIMITED_TEMPORARY));
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE));
     }
 }

@@ -26,8 +26,8 @@ export default function TermsEn() {
         <h2 className={h2}>3. Google Calendar and AI features</h2>
         <p className="mt-3">
           Calendar synchronization requires your Google authorization. You may disconnect it at any time; doing so
-          stops future synchronization but does not delete existing calendar events. AI features run only when you
-          request them and may send relevant task fields to Google Gemini as described in the Privacy Policy.
+          stops future synchronization but does not delete existing calendar events. For task search and AI
+          features, task fields are processed on the server that TaskFlow operates, as described in the Privacy Policy.
         </p>
       </section>
 

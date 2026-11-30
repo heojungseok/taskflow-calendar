@@ -67,7 +67,8 @@ class GrafanaProvisioningConfigTest {
         String application = Files.readString(Path.of("src/main/resources/application.yml"));
         String alerts = Files.readString(Path.of("deploy/grafana/provisioning/alerting/taskflow.yml"));
 
-        assertThat(application).contains("percentiles-histogram:", "http.server.requests: true", "gemini_calls: true");
+        assertThat(application)
+                .contains("percentiles-histogram:", "http.server.requests: true", "taskflow_llm_calls: true");
         assertThat(alerts)
                 .contains("group_by: [environment]", ".Alerts.Firing", ".Alerts.Resolved")
                 .doesNotContain(".CommonAnnotations")
@@ -85,7 +86,7 @@ class GrafanaProvisioningConfigTest {
                 .contains("{{ len .Alerts }}건", "{{ $externalURL }}d/taskflow/taskflow")
                 .doesNotContain("\n        dashboardUid:", "\n        panelId:", "__panelId__: \"13\"")
                 .doesNotContain("정상 상태로 돌아왔습니다", "키·모델을 수정", "/ {{ .Labels.environment }}")
-                .doesNotContain("provider=\"gemini\"", "를 gemini로 되돌리");
+                .doesNotContain("provider=\"gemini\"", "를 gemini로 되돌리", "gemini_calls");
         assertThat(alerts.lines()
                         .filter(line -> line.startsWith("      - uid: taskflow-") && !line.contains("discord"))
                         .count())
@@ -96,7 +97,8 @@ class GrafanaProvisioningConfigTest {
     @DisplayName("로컬 모델 알림은 Ollama 호출만 세고 LLM 패널은 제공자별로 나눈다")
     void llmAlertsAndPanelsSplitByProvider() throws Exception {
         assertThat(rule("taskflow-local-llm-repeated-failures"))
-                .contains("gemini_calls_total{provider=\"ollama\",outcome=\"failure\",feature!=\"search_intent\"}")
+                .contains(
+                        "taskflow_llm_calls_total{provider=\"ollama\",outcome=\"failure\",feature!=\"search_intent\"}")
                 .contains("feature=\"search_intent\",error_code!=\"LLM_TIMEOUT\"")
                 .contains("service: ollama");
 
@@ -108,7 +110,7 @@ class GrafanaProvisioningConfigTest {
                                 .get(0)
                                 .path("expr")
                                 .asString())
-                        .contains("provider"));
+                        .contains("provider", "taskflow_llm_calls"));
     }
 
     @Test

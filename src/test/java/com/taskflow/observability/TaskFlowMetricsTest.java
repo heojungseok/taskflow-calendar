@@ -13,23 +13,23 @@ import org.junit.jupiter.api.Test;
 class TaskFlowMetricsTest {
 
     @Test
-    void observesEachGeminiCallExactlyOnce() {
+    void observesEachLlmCallExactlyOnce() {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         TaskFlowMetrics metrics = new TaskFlowMetrics(registry);
 
-        assertThat(metrics.observeLlmCall("weekly_summary", "gemini", () -> "ok"))
+        assertThat(metrics.observeLlmCall("weekly_summary", "ollama", () -> "ok"))
                 .isEqualTo("ok");
         assertThatThrownBy(() -> metrics.observeLlmCall("embedding", "ollama", () -> {
-                    throw new TaskSearchGenerationException(ErrorCode.LLM_QUOTA_EXHAUSTED, "quota");
+                    throw new TaskSearchGenerationException(ErrorCode.LLM_TIMEOUT, "timeout");
                 }))
                 .isInstanceOf(TaskSearchGenerationException.class);
 
-        assertThat(registry.get("gemini_calls_total")
+        assertThat(registry.get("taskflow_llm_calls_total")
                         .tags(
                                 "feature",
                                 "weekly_summary",
                                 "provider",
-                                "gemini",
+                                "ollama",
                                 "outcome",
                                 "success",
                                 "error_code",
@@ -37,7 +37,7 @@ class TaskFlowMetricsTest {
                         .counter()
                         .count())
                 .isEqualTo(1);
-        assertThat(registry.get("gemini_calls_total")
+        assertThat(registry.get("taskflow_llm_calls_total")
                         .tags(
                                 "feature",
                                 "embedding",
@@ -46,16 +46,16 @@ class TaskFlowMetricsTest {
                                 "outcome",
                                 "failure",
                                 "error_code",
-                                "LLM_QUOTA_EXHAUSTED")
+                                "LLM_TIMEOUT")
                         .counter()
                         .count())
                 .isEqualTo(1);
-        assertThat(registry.get("gemini_calls")
-                        .tags("feature", "weekly_summary", "provider", "gemini")
+        assertThat(registry.get("taskflow_llm_calls")
+                        .tags("feature", "weekly_summary", "provider", "ollama")
                         .timer()
                         .count())
                 .isEqualTo(1);
-        assertThat(registry.get("gemini_calls")
+        assertThat(registry.get("taskflow_llm_calls")
                         .tags("feature", "embedding", "provider", "ollama")
                         .timer()
                         .count())

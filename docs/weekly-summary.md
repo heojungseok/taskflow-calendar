@@ -16,9 +16,8 @@
 - 성공 응답의 `cacheStatus`는 `LIVE`, `CACHE_HIT`, `STALE_FALLBACK` 중 하나입니다.
 - 캐시 키는 두 종류입니다.
   - `exact`: 같은 입력 fingerprint일 때만 재사용
-  - `latest`: 429 등 fallback 대상 실패 시 마지막 성공 요약 반환
-- Gemini 429는 `LLM_RATE_LIMITED_TEMPORARY`, `LLM_QUOTA_EXHAUSTED`, `LLM_429_UNKNOWN`으로 분류합니다.
-- Gemini 무료 티어 quota를 초과하거나 일시적 rate limit이 발생하면 live 생성 대신 저장된 요약으로 fallback될 수 있습니다.
+  - `latest`: 일시 실패(timeout, 5xx 등 fallback 대상) 시 마지막 성공 요약 반환
+- 로컬 Ollama 호출이 시간 초과(`LLM_TIMEOUT`)나 일시 실패(`LLM_UPSTREAM_TEMPORARY_FAILURE`)로 끝나면 live 생성 대신 저장된 요약으로 fallback될 수 있습니다. 설정 오류(`LLM_CONFIG_INVALID`)는 fallback하지 않습니다.
 - `forceLive=true`는 테스트/운영용 제어값이며, `WEEKLY_SUMMARY_FORCE_LIVE_ENABLED=true`일 때만 허용됩니다.
 
 ## 관련 설정

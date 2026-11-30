@@ -252,11 +252,11 @@ fn commit_is_found_even_when_the_class_name_contains_digits() {
     let evidence = Evidence {
         logs: vec![log(
             1_010,
-            "ERROR c.t.a.Gemini429Classifier : unexpected body",
+            "ERROR c.t.a.Utf8PromptSanitizer : unexpected body",
         )],
         commits: vec![Commit {
             sha: "ccccccc".to_owned(),
-            files: vec!["src/main/java/com/taskflow/assistant/Gemini429Classifier.java".to_owned()],
+            files: vec!["src/main/java/com/taskflow/assistant/Utf8PromptSanitizer.java".to_owned()],
         }],
         ..Evidence::default()
     };

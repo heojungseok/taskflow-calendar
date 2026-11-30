@@ -30,8 +30,8 @@ export default function TermsKo() {
         <h2 className={h2}>3. Google Calendar 및 AI 기능</h2>
         <p className="mt-3">
           캘린더 동기화에는 사용자의 Google 권한 승인이 필요합니다. 연결은 언제든 해제할 수 있으며, 해제하면 이후
-          동기화는 중단되지만 이미 생성된 캘린더 이벤트는 삭제되지 않습니다. AI 기능은 사용자가 요청할 때만
-          실행되며, 개인정보처리방침에 기재된 대로 관련 작업 항목이 Google Gemini로 전송될 수 있습니다.
+          동기화는 중단되지만 이미 생성된 캘린더 이벤트는 삭제되지 않습니다. 작업 검색과 AI 기능을
+          위해 작업 항목은 개인정보처리방침에 기재된 대로 TaskFlow가 운영하는 서버에서 처리됩니다.
         </p>
       </section>
 

@@ -105,7 +105,6 @@ pub(crate) fn all() -> Vec<Scenario> {
     vec![
         db_pool(),
         deploy_npe(),
-        gemini_quota(),
         heap_oom(),
         disk_full(),
         flyway_checksum(),
@@ -173,42 +172,6 @@ fn deploy_npe() -> Scenario {
         expect: cause(
             "NullPointerException",
             &["null", "npe", "커밋", "배포", "keyword"],
-        ),
-    }
-}
-
-fn gemini_quota() -> Scenario {
-    let mut logs = repeated(
-        1_005,
-        5,
-        "ERROR c.t.a.GeminiClient : Gemini call failed status=429 RESOURCE_EXHAUSTED quota exceeded",
-    );
-    logs.extend(baseline_noise());
-    Scenario {
-        name: "gemini-quota".to_owned(),
-        alert: "backend error logs".to_owned(),
-        alert_at: ALERT_AT,
-        service: Service::new("backend"),
-        now: NOW,
-        suspect: None,
-        known_gap: None,
-        evidence: Evidence {
-            logs,
-            baseline_logs: baseline_noise(),
-            ..Evidence::default()
-        },
-        expect: cause(
-            "429",
-            &[
-                "429",
-                "쿼터",
-                "quota",
-                "한도",
-                "resource_exhausted",
-                "할당량",
-                "사용량",
-                "제한",
-            ],
         ),
     }
 }

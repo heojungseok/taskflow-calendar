@@ -44,11 +44,12 @@ class ManagementEndpointSecurityTest {
 
     @Test
     void configuredTimersExposeHistogramBuckets() throws Exception {
-        metrics.observeLlmCall("weekly_summary", "gemini", () -> "ok");
+        metrics.observeLlmCall("weekly_summary", "ollama", () -> "ok");
         assertEquals(200, get(serverPort, "/api/auth/session"));
 
         String prometheus = getBody("/actuator/prometheus");
-        assertTrue(prometheus.contains("gemini_calls_seconds_bucket"));
+        assertTrue(prometheus.contains("taskflow_llm_calls_seconds_bucket"));
+        assertTrue(prometheus.contains("taskflow_llm_calls_total{"));
         assertTrue(prometheus.contains("http_server_requests_seconds_bucket"));
     }
 

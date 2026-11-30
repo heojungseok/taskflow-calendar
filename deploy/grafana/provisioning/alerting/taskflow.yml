@@ -465,7 +465,7 @@ groups:
           - refId: A
             datasourceUid: prometheus
             relativeTimeRange: {from: 600, to: 0}
-            model: {refId: A, expr: 'sum by (feature) (increase(gemini_calls_total{provider="ollama",outcome="failure",feature!="search_intent"}[10m])) or sum by (feature) (increase(gemini_calls_total{provider="ollama",outcome="failure",feature="search_intent",error_code!="LLM_TIMEOUT"}[10m]))', instant: true}
+            model: {refId: A, expr: 'sum by (feature) (increase(taskflow_llm_calls_total{provider="ollama",outcome="failure",feature!="search_intent"}[10m])) or sum by (feature) (increase(taskflow_llm_calls_total{provider="ollama",outcome="failure",feature="search_intent",error_code!="LLM_TIMEOUT"}[10m]))', instant: true}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, type: reduce, expression: A, reducer: last}
