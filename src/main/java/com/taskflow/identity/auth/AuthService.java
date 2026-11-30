@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -39,7 +40,7 @@ public class AuthService {
         this.maxActiveDemoSessions = maxActiveDemoSessions;
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AuthSession createDemoSession(String clientIp) {
         Instant now = Instant.now();
         if (userRepository.countByProviderAndExpiresAtAfter(Provider.DEMO, now) >= maxActiveDemoSessions) {

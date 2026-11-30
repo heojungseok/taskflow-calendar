@@ -1,6 +1,8 @@
 package com.taskflow.identity.auth;
 
 import com.taskflow.observability.TaskFlowMetrics;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -49,7 +51,7 @@ public class DemoIpLimiter {
         try {
             Long acquired = redis.execute(
                     ACQUIRE,
-                    List.of(KEY_PREFIX + sha256(ip)),
+                    List.of(KEY_PREFIX + sha256(bucket(ip))),
                     String.valueOf(now.toEpochMilli()),
                     String.valueOf(WINDOW.toMillis()),
                     String.valueOf(maxSessionsPerIp),
@@ -61,6 +63,18 @@ public class DemoIpLimiter {
                     "Demo IP limiter unavailable, allowing request. errorType={}",
                     e.getClass().getSimpleName());
             return true;
+        }
+    }
+
+    private static String bucket(String ip) {
+        if (!ip.contains(":")) {
+            return ip;
+        }
+        try {
+            byte[] address = InetAddress.getByName(ip).getAddress();
+            return address.length == 16 ? HexFormat.of().formatHex(address, 0, 8) + "/64" : ip;
+        } catch (UnknownHostException e) {
+            return ip;
         }
     }
 

@@ -117,7 +117,7 @@ class GrafanaProvisioningConfigTest {
     @DisplayName("DEMO 수용 한도 도달과 IP 한도 거절이 10분에 1건이라도 생기면 알린다")
     void demoCapacityPressureAlertWatchesBothRejections() throws Exception {
         assertThat(rule("taskflow-demo-capacity-pressure"))
-                .contains("taskflow_demo_capacity_rejected_total", "taskflow_demo_ip_limit_rejected_total")
+                .contains("taskflow_demo_(capacity|ip_limit)_rejected_total")
                 .contains("[10m]")
                 .contains("summary: DEMO 수용 한도 압박");
     }
@@ -130,6 +130,8 @@ class GrafanaProvisioningConfigTest {
         String demoLocation = nginx.substring(demo, nginx.indexOf('}', demo));
 
         assertThat(demoLocation).contains("proxy_set_header X-Real-IP $remote_addr;");
+        int api = nginx.indexOf("location /api/ {");
+        assertThat(nginx.substring(api, nginx.indexOf('}', api))).contains("proxy_set_header X-Real-IP $remote_addr;");
     }
 
     @Test
@@ -224,6 +226,7 @@ class GrafanaProvisioningConfigTest {
                 .contains("ua != \"taskflow-boundary-check\"", "{{ $externalURL }}d/taskflow/taskflow");
         assertThat(policies)
                 .contains("receiver: Discord security", "[service, =, security]", "group_by: [alertname, ip]");
+        assertThat(security).contains("status = \"429\" | upstream = \"\"");
     }
 
     @Test

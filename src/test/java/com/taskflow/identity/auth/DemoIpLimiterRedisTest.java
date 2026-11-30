@@ -25,7 +25,9 @@ class DemoIpLimiterRedisTest {
     private static final Duration WINDOW = Duration.ofHours(24);
 
     @Container
-    private static final GenericContainer<?> REDIS = new GenericContainer<>("redis:8.2-alpine").withExposedPorts(6379);
+    private static final GenericContainer<?> REDIS = new GenericContainer<>(
+                    "redis:8.2-alpine@sha256:a7859ed111db3c1f5404a973a4747505d559fb5ca32d37e447afc0ef845a2103")
+            .withExposedPorts(6379);
 
     private static LettuceConnectionFactory connectionFactory;
     private static StringRedisTemplate redis;
@@ -87,5 +89,17 @@ class DemoIpLimiterRedisTest {
         Set<String> keys = redis.keys("demo:ip:*");
         assertThat(keys).hasSize(2).noneMatch(key -> key.contains("203.0.113.7") || key.contains("198.51.100.9"));
         assertThat(keys).allSatisfy(key -> assertThat(redis.getExpire(key)).isBetween(1L, WINDOW.toSeconds()));
+    }
+
+    @Test
+    @DisplayName("IPv6는 같은 /64 대역을 한 IP로 센다")
+    void ipv6AddressesInSameSlash64ShareOneCount() {
+        for (int i = 1; i <= 7; i++) {
+            assertThat(limiter.tryAcquire("2001:db8:1:2::" + Integer.toHexString(i), T0))
+                    .isTrue();
+        }
+
+        assertThat(limiter.tryAcquire("2001:db8:1:2:ffff:ffff:ffff:ffff", T0)).isFalse();
+        assertThat(limiter.tryAcquire("2001:db8:1:3::1", T0)).isTrue();
     }
 }
