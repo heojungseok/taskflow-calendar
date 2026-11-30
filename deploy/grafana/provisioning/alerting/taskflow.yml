@@ -200,7 +200,7 @@ groups:
           - refId: A
             datasourceUid: prometheus
             relativeTimeRange: {from: 600, to: 0}
-            model: {refId: A, expr: 'sum(increase({__name__=~"taskflow_demo_(capacity|ip_limit)_rejected_total"}[10m])) or vector(0)', instant: true}
+            model: {refId: A, expr: '(sum(increase(taskflow_demo_capacity_rejected_total[10m])) or vector(0)) + (sum(increase(taskflow_demo_ip_limit_rejected_total[10m])) or vector(0))', instant: true}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, type: reduce, expression: A, reducer: last}
