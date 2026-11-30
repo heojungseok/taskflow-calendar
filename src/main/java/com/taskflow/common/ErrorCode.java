@@ -13,6 +13,7 @@ public enum ErrorCode {
     DEMO_RESOURCE_LIMIT("DEMO_RESOURCE_LIMIT", "Demo resource limit reached"),
     DEMO_MUTATION_LIMIT("DEMO_MUTATION_LIMIT", "Demo mutation limit reached"),
     DEMO_CAPACITY_REACHED("DEMO_CAPACITY_REACHED", "Demo capacity reached"),
+    DEMO_IP_LIMIT("DEMO_IP_LIMIT", "Demo sessions per IP limit reached"),
 
     // Not found
     TASK_NOT_FOUND("TASK_NOT_FOUND", "Task not found"),

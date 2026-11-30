@@ -49,8 +49,10 @@ public class AuthController {
     }
 
     @PostMapping("/demo")
-    public ApiResponse<SessionResponse> demo(HttpServletResponse response) {
-        AuthSession session = authService.createDemoSession();
+    public ApiResponse<SessionResponse> demo(HttpServletRequest request, HttpServletResponse response) {
+        String forwardedIp = request.getHeader("X-Real-IP");
+        String clientIp = forwardedIp == null || forwardedIp.isBlank() ? request.getRemoteAddr() : forwardedIp;
+        AuthSession session = authService.createDemoSession(clientIp);
         cookieService.setSession(response, session.token(), session.expiresAt());
         return ApiResponse.success(new SessionResponse(true, session.userType().name(), session.expiresAt()));
     }

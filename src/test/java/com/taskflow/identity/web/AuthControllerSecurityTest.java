@@ -110,7 +110,8 @@ class AuthControllerSecurityTest {
     @Test
     void demoSessionRequiresCsrfAndSetsHttpOnlyCookie() throws Exception {
         Instant expiresAt = Instant.now().plusSeconds(300);
-        given(authService.createDemoSession()).willReturn(new AuthSession(TOKEN, 7L, Provider.DEMO, expiresAt));
+        given(authService.createDemoSession("127.0.0.1"))
+                .willReturn(new AuthSession(TOKEN, 7L, Provider.DEMO, expiresAt));
 
         mvc.perform(post("/api/auth/demo")).andExpect(status().isForbidden());
 
@@ -126,11 +127,33 @@ class AuthControllerSecurityTest {
     @Test
     @DisplayName("DEMO 수용 한도를 넘으면 503과 DEMO_CAPACITY_REACHED를 돌려주고 세션 쿠키를 주지 않는다")
     void demoSessionAtCapacityReturnsServiceUnavailable() throws Exception {
-        given(authService.createDemoSession()).willThrow(new BusinessException(ErrorCode.DEMO_CAPACITY_REACHED));
+        given(authService.createDemoSession(any())).willThrow(new BusinessException(ErrorCode.DEMO_CAPACITY_REACHED));
 
         mvc.perform(withCsrf(post("/api/auth/demo")))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.error.code").value("DEMO_CAPACITY_REACHED"))
+                .andExpect(cookie().doesNotExist("TASKFLOW_SESSION"));
+    }
+
+    @Test
+    @DisplayName("nginx가 넘긴 X-Real-IP를 DEMO 생성의 IP로 쓴다")
+    void demoSessionUsesClientIpForwardedByNginx() throws Exception {
+        given(authService.createDemoSession("203.0.113.7"))
+                .willReturn(
+                        new AuthSession(TOKEN, 7L, Provider.DEMO, Instant.now().plusSeconds(300)));
+
+        mvc.perform(withCsrf(post("/api/auth/demo")).header("X-Real-IP", "203.0.113.7"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("같은 IP의 DEMO 한도를 넘으면 429와 DEMO_IP_LIMIT를 돌려주고 세션 쿠키를 주지 않는다")
+    void demoSessionOverIpLimitReturnsTooManyRequests() throws Exception {
+        given(authService.createDemoSession(any())).willThrow(new BusinessException(ErrorCode.DEMO_IP_LIMIT));
+
+        mvc.perform(withCsrf(post("/api/auth/demo")).header("X-Real-IP", "203.0.113.7"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error.code").value("DEMO_IP_LIMIT"))
                 .andExpect(cookie().doesNotExist("TASKFLOW_SESSION"));
     }
 

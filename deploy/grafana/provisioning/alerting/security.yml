@@ -126,11 +126,11 @@ groups:
           - refId: A
             datasourceUid: loki
             relativeTimeRange: {from: 600, to: 0}
-            model: {refId: A, queryType: instant, expr: 'sum(count_over_time({service="nginx"} | json | __error__="" | status = "429" [10m])) or vector(0)'}
+            model: {refId: A, queryType: instant, expr: 'sum(count_over_time({service="nginx"} | json | __error__="" | status = "429" | upstream = "" [10m])) or vector(0)'}
           - refId: D
             datasourceUid: loki
             relativeTimeRange: {from: 600, to: 0}
-            model: {refId: D, queryType: instant, expr: 'sum(count_over_time({service="nginx"} | json | __error__="" | status = "429" | path = "/api/auth/demo" [10m])) or vector(0)'}
+            model: {refId: D, queryType: instant, expr: 'sum(count_over_time({service="nginx"} | json | __error__="" | status = "429" | upstream = "" | path = "/api/auth/demo" [10m])) or vector(0)'}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, type: reduce, expression: A, reducer: last}
