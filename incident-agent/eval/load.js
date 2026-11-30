@@ -13,11 +13,7 @@ function signIn() {
   http.post(`${base}/api/auth/demo`);
   const xsrf = (jar.cookiesForURL(base)['XSRF-TOKEN'] || [])[0];
   if (!xsrf) throw new Error('XSRF-TOKEN cookie missing');
-  if (__ENV.SESSION) {
-    jar.set(base, 'TASKFLOW_SESSION', __ENV.SESSION);
-  } else {
-    http.post(`${base}/api/auth/demo`, null, { headers: { 'X-XSRF-TOKEN': xsrf } });
-  }
+  http.post(`${base}/api/auth/demo`, null, { headers: { 'X-XSRF-TOKEN': xsrf } });
   const cookies = Object.entries(jar.cookiesForURL(base)).map(([name, values]) => `${name}=${values[0]}`);
   const header = { headers: { Cookie: cookies.join('; '), 'X-XSRF-TOKEN': xsrf } };
   const json = { headers: { ...header.headers, 'Content-Type': 'application/json' } };
@@ -44,11 +40,7 @@ let visitor;
 export default function (shared) {
   if (__ENV.MODE === 'visitors' && !visitor) visitor = signIn();
   const { header, projectId } = visitor || shared;
-  if (__ENV.MODE === 'recommend') {
-    http.get(`${base}/api/projects/${projectId}/task-recommendations`, header);
-  } else {
-    http.get(`${base}/api/projects`, header);
-    http.get(`${base}/api/projects/${projectId}/tasks`, header);
-  }
+  http.get(`${base}/api/projects`, header);
+  http.get(`${base}/api/projects/${projectId}/tasks`, header);
   sleep(Number(__ENV.PAUSE || 1));
 }

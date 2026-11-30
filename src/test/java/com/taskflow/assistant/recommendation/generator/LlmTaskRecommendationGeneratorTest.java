@@ -58,12 +58,12 @@ class LlmTaskRecommendationGeneratorTest {
     @DisplayName("제공자 오류는 같은 ErrorCode로 넘긴다")
     void mapsProviderFailure() {
         provider.failWith(new LlmCallException(
-                ErrorCode.LLM_API_KEY_MISSING, "Gemini API key is not configured", 0, 0, null, null, null, List.of()));
+                ErrorCode.LLM_CONFIG_INVALID, "Ollama configuration invalid", 0, 0, null, null, null, List.of()));
 
         assertThatThrownBy(() -> generate())
                 .isInstanceOfSatisfying(
                         TaskRecommendationGenerationException.class,
-                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.LLM_API_KEY_MISSING));
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.LLM_CONFIG_INVALID));
     }
 
     private void generate() {

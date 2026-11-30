@@ -53,25 +53,6 @@ function getSummaryErrorPresentation(error: unknown) {
   }
 
   switch (apiError.code) {
-    case 'LLM_RATE_LIMITED_TEMPORARY':
-      return {
-        title: '요약 호출이 잠시 몰려 있습니다.',
-        message: '잠시 후 다시 시도해주세요. 저장된 요약이 있다면 그 결과를 먼저 보여드릴게요.',
-        tone: 'warning',
-      } as const;
-    case 'LLM_QUOTA_EXHAUSTED':
-      return {
-        title: '현재 사용 가능한 요약 호출 한도를 소진했습니다.',
-        message: '즉시 다시 생성하기보다 저장된 요약이 있다면 그 결과를 먼저 확인해주세요.',
-        tone: 'warning',
-      } as const;
-    case 'LLM_429_UNKNOWN':
-      return {
-        title: '현재 요약 호출이 제한된 상태입니다.',
-        message: '잠시 후 다시 시도해주세요. 제한 원인은 서버 로그에서 추가로 확인할 수 있습니다.',
-        tone: 'warning',
-      } as const;
-    case 'LLM_API_KEY_MISSING':
     case 'LLM_CONFIG_INVALID':
       return {
         title: '서버 설정 문제로 요약을 생성할 수 없습니다.',
@@ -121,7 +102,7 @@ function getCacheBadge(summary: ProjectWeeklySummary | null) {
       return {
         label: '데모 로컬',
         className: 'bg-[var(--sunken)] text-[var(--ink-2)] border border-[var(--rule)]',
-        message: '외부 AI 호출 없이 현재 Task로 만든 요약입니다.',
+        message: 'AI 모델 호출 없이 현재 Task로 만든 요약입니다.',
       };
     default:
       return {
@@ -168,25 +149,6 @@ function getRecommendationErrorPresentation(error: unknown) {
   }
 
   switch (apiError.code) {
-    case 'LLM_RATE_LIMITED_TEMPORARY':
-      return {
-        title: '추천 호출이 잠시 몰려 있습니다.',
-        message: '잠시 후 다시 시도해주세요.',
-        tone: 'warning',
-      } as const;
-    case 'LLM_QUOTA_EXHAUSTED':
-      return {
-        title: '현재 추천 호출 한도를 소진했습니다.',
-        message: '잠시 후 다시 시도해주세요.',
-        tone: 'warning',
-      } as const;
-    case 'LLM_429_UNKNOWN':
-      return {
-        title: '현재 추천 호출이 제한된 상태입니다.',
-        message: '잠시 후 다시 시도해주세요.',
-        tone: 'warning',
-      } as const;
-    case 'LLM_API_KEY_MISSING':
     case 'LLM_CONFIG_INVALID':
       return {
         title: '서버 설정 문제로 추천을 생성할 수 없습니다.',

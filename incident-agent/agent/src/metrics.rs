@@ -20,8 +20,8 @@ pub(crate) const METRICS: [MetricSpec; 10] = [
         rises_only: false,
     },
     MetricSpec {
-        name: "gemini_failures_5m",
-        query: r#"sum(increase(gemini_calls_total{outcome="failure"}[5m]))"#,
+        name: "llm_failures_5m",
+        query: r#"sum(increase(taskflow_llm_calls_total{outcome="failure"}[5m]))"#,
         floor: 3.0,
         rises_only: false,
     },

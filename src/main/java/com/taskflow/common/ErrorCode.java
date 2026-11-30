@@ -23,10 +23,6 @@ public enum ErrorCode {
     INVALID_OAUTH_STATE("INVALID_OAUTH_STATE", "OAuth 상태가 유효하지 않습니다"),
 
     // Weekly summary / LLM
-    LLM_RATE_LIMITED_TEMPORARY("LLM_RATE_LIMITED_TEMPORARY", "LLM rate limit is temporary"),
-    LLM_QUOTA_EXHAUSTED("LLM_QUOTA_EXHAUSTED", "LLM quota exhausted"),
-    LLM_429_UNKNOWN("LLM_429_UNKNOWN", "LLM 429 classification unknown"),
-    LLM_API_KEY_MISSING("LLM_API_KEY_MISSING", "LLM API key is not configured"),
     LLM_CONFIG_INVALID("LLM_CONFIG_INVALID", "LLM configuration is invalid"),
     LLM_UPSTREAM_TEMPORARY_FAILURE("LLM_UPSTREAM_TEMPORARY_FAILURE", "LLM temporary failure"),
     LLM_TIMEOUT("LLM_TIMEOUT", "LLM request timed out"),

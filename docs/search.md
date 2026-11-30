@@ -20,7 +20,7 @@
 
 ## semantic recall
 
-- `pgvector`와 Gemini embedding을 사용합니다.
+- `pgvector`와 로컬 Ollama `embeddinggemma`(768차원) embedding을 사용합니다.
 - 주 엔진이 아니라 보조 recall 층으로만 사용합니다.
 - 사용하려면 PostgreSQL에 `pgvector` extension이 활성화되어 있어야 합니다.
 

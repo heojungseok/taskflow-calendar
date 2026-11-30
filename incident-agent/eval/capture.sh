@@ -55,7 +55,7 @@ metrics() {
 backend_up|1.0|false|min(up{job="taskflow"})
 outbox_oldest_age_seconds|60.0|false|max(outbox_oldest_processable_age_seconds)
 pg_connection_ratio|0.1|false|sum(pg_stat_activity_count) / max(pg_settings_max_connections)
-gemini_failures_5m|3.0|false|sum(increase(gemini_calls_total{outcome="failure"}[5m]))
+llm_failures_5m|3.0|false|sum(increase(taskflow_llm_calls_total{outcome="failure"}[5m]))
 demo_cleanup_failures_15m|1.0|false|sum(increase(demo_cleanup_failures_total[15m]))
 http_5xx_per_second|0.05|true|sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
 http_p95_seconds|1.0|true|histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket[5m])))

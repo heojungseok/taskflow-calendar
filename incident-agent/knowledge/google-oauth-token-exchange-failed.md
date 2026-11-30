@@ -16,7 +16,7 @@ Google 토큰 응답 오류와 네트워크 오류가 모두 IOException이라 �
 
 ## 확인할 것
 - `errorType`이 무엇인지, 한 번인지 여러 사용자에게서 반복되는지
-- 네트워크 계열이면 같은 시각 다른 외부 호출(Gemini, Google Calendar)도 실패하는지
+- 네트워크 계열이면 같은 시각 다른 외부 호출(Google Calendar)도 실패하는지
 - `TokenResponseException`이 정상 사용자 로그인마다 나면 운영 env의 Google 클라이언트 설정(redirect URI, client secret)
 
 ## 조치

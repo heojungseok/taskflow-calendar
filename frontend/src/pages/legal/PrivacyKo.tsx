@@ -22,6 +22,7 @@ export default function PrivacyKo() {
           <li>로그인에 사용한 Google 계정의 이메일 주소와 표시 이름</li>
           <li>Google OAuth 액세스 토큰, 리프레시 토큰, 허용된 권한 범위, 토큰 만료 시각</li>
           <li>TaskFlow에서 생성한 프로젝트, 작업, 작업 변경 이력, 캘린더 동기화 상태</li>
+          <li>작업 검색용 파생 데이터: 프로젝트 이름·작업 제목·설명의 사본과 이를 변환한 벡터</li>
           <li>
             동기화한 작업에 대해 해당 Google Calendar 이벤트 ID를 저장합니다. 이벤트를 수정할 때는 기본 캘린더에서 그
             이벤트만 조회해 제목, 설명, 시작 시각, 종료 시각에 접근합니다. 관련 없는 캘린더 이벤트를 조회하거나
@@ -42,6 +43,7 @@ export default function PrivacyKo() {
           <li>Google 계정으로 로그인하고 TaskFlow 세션을 유지하기 위해</li>
           <li>사용자가 동기화를 선택한 작업에 한해 Google Calendar 이벤트를 생성·수정·삭제하기 위해</li>
           <li>Google 액세스 토큰을 갱신하고 실패한 캘린더 동기화를 재시도하기 위해</li>
+          <li>작업 검색과 AI 기능(검색, 주간 요약, 작업 추천)을 제공하기 위해</li>
           <li>TaskFlow를 운영·보호하고 장애에 대응하기 위해</li>
         </ul>
       </section>
@@ -55,9 +57,9 @@ export default function PrivacyKo() {
             이 권한을 사용하며, 관련 없는 이벤트를 조회하거나 가져오지 않습니다.
           </li>
           <li>
-            사용자가 AI 기능을 명시적으로 실행할 때, 요청한 결과를 생성하기 위해 제목·설명·일정·상태 등 관련 작업 항목이
-            Google Gemini API로 전송될 수 있습니다. OAuth 토큰과 Google Calendar 이벤트 데이터는 Gemini로 전송되지
-            않습니다.
+            작업을 만들거나 바꿀 때 검색용으로 프로젝트 이름·작업 제목·설명이 자동으로 처리되고, AI 기능을 실행할 때
+            검색어와 관련 작업 항목(제목·설명·일정·상태 등)이 처리됩니다. 모두 TaskFlow가 운영하는 서버의 AI 모델에서
+            처리되며, 외부 AI 서비스로 전송되지 않습니다.
           </li>
           <li>
             Cloudflare는 DNS, HTTPS 프록시, 보안 서비스를 제공하며, TaskFlow를 전달하고 보호하는 데 필요한 IP 주소,

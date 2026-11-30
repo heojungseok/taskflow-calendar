@@ -92,7 +92,7 @@ class LlmWeeklySummaryGeneratorTest {
                 + "\"synced\":{\"summary\":\"동기화 요약\",\"highlights\":[\"A\"],\"risks\":[\"B\"],\"nextActions\":[\"C\"]},"
                 + "\"unsynced\":{\"summary\":\"미동기화 요약\",\"highlights\":[\"D\"],\"risks\":[],\"nextActions\":[\"E\"]}"
                 + "}";
-        LlmResponse response = new LlmResponse(payload, "gemini-2.5-flash", "STOP", 0, 0, 0);
+        LlmResponse response = new LlmResponse(payload, "gemma4:e2b", "STOP", 0, 0, 0);
 
         WeeklySummarySectionsResult result = (WeeklySummarySectionsResult) invokePrivate(
                 ReflectionTestUtils.getField(generator, "responseFormat"),
@@ -104,7 +104,7 @@ class LlmWeeklySummaryGeneratorTest {
 
         assertEquals("동기화 요약", result.getSynced().getSummary());
         assertEquals("미동기화 요약", result.getUnsynced().getSummary());
-        assertEquals("gemini-2.5-flash", result.getSynced().getModel());
+        assertEquals("gemma4:e2b", result.getSynced().getModel());
     }
 
     @Test
@@ -412,14 +412,14 @@ class LlmWeeklySummaryGeneratorTest {
     @DisplayName("LLM 호출이 실패하면 분류 결과를 요약 예외로 넘기고 실패 로그에 관측 metrics를 남긴다")
     void upstreamFailure_carriesClassificationAndLogsMetrics(CapturedOutput output) {
         provider.failWith(new LlmCallException(
-                ErrorCode.LLM_RATE_LIMITED_TEMPORARY,
-                "Gemini rate limit is temporary",
-                429,
+                ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE,
+                "Ollama is temporarily unavailable",
+                503,
                 700L,
-                "HEADER",
-                "120",
                 null,
-                List.of("retry-after")));
+                null,
+                null,
+                List.of()));
 
         WeeklySummaryGenerationException exception = assertThrows(
                 WeeklySummaryGenerationException.class,
@@ -436,28 +436,25 @@ class LlmWeeklySummaryGeneratorTest {
                         LocalDate.of(2026, 3, 23),
                         LocalDate.of(2026, 3, 29)));
 
-        assertEquals(ErrorCode.LLM_RATE_LIMITED_TEMPORARY, exception.getErrorCode());
-        assertEquals("HEADER", exception.getClassificationSource());
-        assertEquals("120", exception.getRetryAfter());
+        assertEquals(ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE, exception.getErrorCode());
         assertTrue(exception.isFallbackEligible());
         assertTrue(output.getOut().contains("LLM summary request failed."));
-        assertTrue(output.getOut().contains("statusCode=429"));
+        assertTrue(output.getOut().contains("statusCode=503"));
         assertTrue(output.getOut().contains("promptInputFingerprint="));
         assertTrue(output.getOut().contains("unsyncedDescBriefChars="));
-        assertTrue(output.getOut().contains("errorCode=LLM_RATE_LIMITED_TEMPORARY"));
-        assertTrue(output.getOut().contains("classificationSource=HEADER"));
+        assertTrue(output.getOut().contains("errorCode=LLM_UPSTREAM_TEMPORARY_FAILURE"));
     }
 
     @Test
     @DisplayName("성공하면 응답의 모델과 토큰 수를 읽어 관측 metrics와 함께 로그에 남긴다")
     void generate_logsMetricsOnSuccess(CapturedOutput output) {
-        provider.respondWith(new LlmResponse(validPayload(), "gemini-served-model", "STOP", 768, 320, 1088));
+        provider.respondWith(new LlmResponse(validPayload(), "served-model", "STOP", 768, 320, 1088));
 
         WeeklySummarySectionsResult result = generator.generate(
                 project, oneSynced(), 1, oneUnsynced(), 1, LocalDate.of(2026, 3, 23), LocalDate.of(2026, 3, 29));
 
         assertTrue(output.getOut().contains("LLM summary request succeeded."));
-        assertTrue(output.getOut().contains("model=gemini-served-model"));
+        assertTrue(output.getOut().contains("model=served-model"));
         LlmRequest sent = provider.lastRequest();
         int promptLength =
                 (sent.systemInstruction() + sent.userPrompt()).getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
@@ -472,7 +469,7 @@ class LlmWeeklySummaryGeneratorTest {
     @Test
     @DisplayName("응답 본문이 비어 있으면 finishReason을 담아 LLM_INVALID_RESPONSE로 실패한다")
     void generate_blankTextReportsFinishReason() {
-        provider.respondWith(new LlmResponse("  ", "gemini-served-model", "SAFETY", 1, 0, 1));
+        provider.respondWith(new LlmResponse("  ", "served-model", "SAFETY", 1, 0, 1));
 
         WeeklySummaryGenerationException exception = assertThrows(
                 WeeklySummaryGenerationException.class,
@@ -491,10 +488,10 @@ class LlmWeeklySummaryGeneratorTest {
     }
 
     @Test
-    @DisplayName("API 키가 없다는 제공자 오류는 같은 코드로 넘기고 대체 결과 대상에서 뺀다")
-    void generate_apiKeyMissingIsNotFallbackEligible() {
+    @DisplayName("설정 오류는 같은 코드로 넘기고 대체 결과 대상에서 뺀다")
+    void generate_configInvalidIsNotFallbackEligible() {
         provider.failWith(new LlmCallException(
-                ErrorCode.LLM_API_KEY_MISSING, "Gemini API key is not configured", 0, 0, null, null, null, List.of()));
+                ErrorCode.LLM_CONFIG_INVALID, "Ollama configuration invalid", 0, 0, null, null, null, List.of()));
 
         WeeklySummaryGenerationException exception = assertThrows(
                 WeeklySummaryGenerationException.class,
@@ -507,7 +504,7 @@ class LlmWeeklySummaryGeneratorTest {
                         LocalDate.of(2026, 3, 23),
                         LocalDate.of(2026, 3, 29)));
 
-        assertEquals(ErrorCode.LLM_API_KEY_MISSING, exception.getErrorCode());
+        assertEquals(ErrorCode.LLM_CONFIG_INVALID, exception.getErrorCode());
         assertFalse(exception.isFallbackEligible());
     }
 

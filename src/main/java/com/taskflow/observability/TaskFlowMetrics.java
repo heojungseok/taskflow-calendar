@@ -84,7 +84,7 @@ public class TaskFlowMetrics {
             throw e;
         } finally {
             registry.counter(
-                            "gemini_calls_total",
+                            "taskflow_llm_calls_total",
                             "feature",
                             feature,
                             "provider",
@@ -94,7 +94,7 @@ public class TaskFlowMetrics {
                             "error_code",
                             errorCode)
                     .increment();
-            registry.timer("gemini_calls", "feature", feature, "provider", provider)
+            registry.timer("taskflow_llm_calls", "feature", feature, "provider", provider)
                     .record(System.nanoTime() - startedAt, TimeUnit.NANOSECONDS);
         }
     }

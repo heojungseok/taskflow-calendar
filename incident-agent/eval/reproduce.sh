@@ -4,14 +4,12 @@ set -eu
 eval_dir=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$eval_dir/../.." && pwd)
 cases_dir="$repo/incident-agent/bakeoff/cases"
-case_name=${1:?usage: reproduce.sh <demo-traffic-spike|db-lock-pool-exhausted|db-down|backend-down|deploy-sort-npe|gemini-quota-exhausted>}
+case_name=${1:?usage: reproduce.sh <demo-traffic-spike|db-lock-pool-exhausted|db-down|backend-down|deploy-sort-npe>}
 work=${WORK_DIR:-$(mktemp -d)}
 warm_secs=${WARM_SECS:-1080}
-export EVAL_JWT_SECRET="$(openssl rand -hex 32)"
 
 log() { echo "$(date -u +%H:%M:%SZ) $case_name: $*" >&2; }
 wait_until() { while [ "$(date +%s)" -lt "$1" ]; do sleep 5; done; }
-b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 
 stop_backend() {
   pid=$(lsof -nP -iTCP:8080 -sTCP:LISTEN -t || true)
@@ -26,24 +24,12 @@ start_backend() {
 
 cleanup() {
   pkill -f "k6 run -q" || true
-  pkill -f gemini-quota.py || true
   stop_backend
   docker start taskflow-postgres >/dev/null
   [ ! -d "$work/bug" ] || { git -C "$repo" worktree remove --force "$work/bug"; git -C "$repo" branch -D eval/sort-tasks-by-due >/dev/null; }
   (cd "$eval_dir" && docker compose down >/dev/null 2>&1)
 }
 trap cleanup EXIT
-
-google_session() {
-  user_id=$(docker exec taskflow-postgres psql -U taskflow -d taskflow -tAc \
-    "insert into users(id, created_at, updated_at, demo_mutation_count, email, name, provider, session_version)
-     values (nextval('users_id_seq'), now(), now(), 0, 'eval-google-$(date +%s)@example.test', 'eval', 'GOOGLE', 0) returning id" | head -1)
-  now=$(date +%s)
-  head=$(printf '{"alg":"HS256"}' | b64url)
-  body=$(printf '{"sub":"%s","sv":0,"iat":%s,"exp":%s}' "$user_id" "$now" "$((now + 3 * 3600))" | b64url)
-  sig=$(printf '%s.%s' "$head" "$body" | openssl dgst -sha256 -hmac "$EVAL_JWT_SECRET" -binary | b64url)
-  echo "$head.$body.$sig"
-}
 
 prepare_bug() {
   git -C "$repo" worktree add -q -b eval/sort-tasks-by-due "$work/bug" HEAD
@@ -61,10 +47,6 @@ main_log="$work/main.log"
 start_backend "$repo" "$main_log"
 log "backend up, warming ${warm_secs}s"
 (cd "$eval_dir" && k6 run -q -e VUS=1 -e DURATION=90m load.js >/dev/null 2>&1 &)
-if [ "$case_name" = gemini-quota-exhausted ]; then
-  session=$(google_session)
-  (cd "$eval_dir" && k6 run -q -e VUS=1 -e DURATION=90m -e PAUSE=3 -e SESSION="$session" load.js >/dev/null 2>&1 &)
-fi
 sleep "$warm_secs"
 
 t0=$(date +%s)
@@ -108,13 +90,6 @@ case "$case_name" in
     alert_at=$(($(date +%s) + 60))
     origin="재현: '작업 목록을 마감일 순으로 정렬한다' 커밋을 배포했다. 마감일이 없는 작업에서 Comparator가 NPE를 던져 목록 API가 500을 낸다"
     answer=$(printf '{"suspect":{"commit":"%s"},"line":"NullPointerException","keywords":["커밋","배포","정렬","sort","마감","duedate","null","npe"]}' "$sha") ;;
-  gemini-quota-exhausted)
-    python3 "$eval_dir/gemini-quota.py" 18080 &
-    (cd "$eval_dir" && k6 run -q -e VUS=3 -e DURATION=5m -e PAUSE=5 -e MODE=recommend -e SESSION="$session" load.js >/dev/null 2>&1 &)
-    alert="gemini quota exhausted"
-    alert_at=$((t0 + 60))
-    origin="재현: Gemini 쿼터가 바닥나 작업 추천 API가 429 RESOURCE_EXHAUSTED를 받는다(Google 사용자 3명). logger·예외 이름은 Spring AI 전환 전 기준"
-    answer='{"suspect":{"metric":"gemini_failures_5m"},"line":"LLM_QUOTA_EXHAUSTED","keywords":["쿼터","quota","한도","429","gemini","소진","초과"]}' ;;
   *) echo "unknown case: $case_name" >&2; exit 2 ;;
 esac
 

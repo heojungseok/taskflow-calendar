@@ -18,6 +18,7 @@ export default function PrivacyEn() {
           <li>Google account email address and display name used to sign in.</li>
           <li>Google OAuth access token, refresh token, granted scopes, and token expiry time.</li>
           <li>Projects, tasks, task history, and calendar-sync status created in TaskFlow.</li>
+          <li>Search data derived from tasks: copies of the project name, task title, and description, and vectors computed from them.</li>
           <li>
             For a synced task, TaskFlow stores its Google Calendar event ID. When updating that event, TaskFlow
             retrieves that specific event from your primary calendar and accesses its title, description, start time,
@@ -39,6 +40,7 @@ export default function PrivacyEn() {
           <li>To sign you in with Google and maintain your TaskFlow session.</li>
           <li>To create, update, or delete Google Calendar events only for tasks you choose to sync.</li>
           <li>To refresh Google access tokens and retry failed calendar synchronization.</li>
+          <li>To provide task search and AI features (search, weekly summaries, and task recommendations).</li>
           <li>To operate, secure, and troubleshoot TaskFlow.</li>
         </ul>
       </section>
@@ -52,9 +54,10 @@ export default function PrivacyEn() {
             to tasks you choose to sync; it does not list or import unrelated events.
           </li>
           <li>
-            When you explicitly use an AI feature, relevant TaskFlow task fields, such as the title, description,
-            schedule, and status, may be sent to the Google Gemini API to generate the requested result. OAuth tokens
-            and Google Calendar event data are not sent to Gemini.
+            When you create or change a task, its project name, title, and description are processed automatically for
+            search. When you use an AI feature, your search query and relevant task fields, such as the title,
+            description, schedule, and status, are processed. All of this is done by AI models running on the server
+            that TaskFlow operates, and nothing is sent to external AI services.
           </li>
           <li>
             Cloudflare provides DNS, HTTPS proxying, and security services and may process your IP address, request

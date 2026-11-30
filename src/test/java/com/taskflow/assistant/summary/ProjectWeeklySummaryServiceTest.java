@@ -178,13 +178,13 @@ class ProjectWeeklySummaryServiceTest {
                                 List.of("API 설계 마무리"),
                                 List.of("API 설계 일정이 밀리면 후속 일정이 지연될 수 있습니다."),
                                 List.of("API 설계 검토를 완료하세요."),
-                                "gemini-2.5-flash"),
+                                "gemma4:e2b"),
                         WeeklySummaryResult.of(
                                 "이번 주에는 아직 캘린더에 반영되지 않은 문서 정리 Task가 남아 있습니다.",
                                 List.of("문서 정리 일정 확정 필요"),
                                 List.of("문서 정리가 누락되면 공유 일정이 불명확해질 수 있습니다."),
                                 List.of("문서 정리 일정을 캘린더에 반영하세요."),
-                                "gemini-2.5-flash")));
+                                "gemma4:e2b")));
 
         WeeklySummaryResponse response = service.generateWeeklySummary(1L);
 
@@ -237,7 +237,7 @@ class ProjectWeeklySummaryServiceTest {
                                 List.of(),
                                 List.of("일정 누락 가능성이 있습니다."),
                                 List.of("캘린더 동기화 상태를 확인하세요."),
-                                "gemini-2.5-flash")));
+                                "gemma4:e2b")));
 
         WeeklySummaryResponse response = service.generateWeeklySummary(1L);
 
@@ -281,7 +281,7 @@ class ProjectWeeklySummaryServiceTest {
         when(taskSyncStateResolver.resolve(noStartTask)).thenReturn(snapshot(noStartTask, TaskSyncState.SYNC_DISABLED));
         when(weeklySummaryGenerator.generate(eq(project), argThat(List::isEmpty), eq(0), any(), eq(2), any(), any()))
                 .thenReturn(WeeklySummarySectionsResult.of(
-                        null, WeeklySummaryResult.of("요약", List.of(), List.of(), List.of(), "gemini-2.5-flash")));
+                        null, WeeklySummaryResult.of("요약", List.of(), List.of(), List.of(), "gemma4:e2b")));
 
         service.generateWeeklySummary(1L);
 
@@ -318,7 +318,7 @@ class ProjectWeeklySummaryServiceTest {
         when(taskSyncStateResolver.resolve(staleDescribed)).thenReturn(snapshot(staleDescribed, TaskSyncState.SYNCED));
         when(weeklySummaryGenerator.generate(eq(project), any(), eq(2), argThat(List::isEmpty), eq(0), any(), any()))
                 .thenReturn(WeeklySummarySectionsResult.of(
-                        WeeklySummaryResult.of("요약", List.of(), List.of(), List.of(), "gemini-2.5-flash"), null));
+                        WeeklySummaryResult.of("요약", List.of(), List.of(), List.of(), "gemma4:e2b"), null));
 
         service.generateWeeklySummary(1L);
 
@@ -374,7 +374,7 @@ class ProjectWeeklySummaryServiceTest {
                         any(),
                         any()))
                 .thenReturn(WeeklySummarySectionsResult.of(
-                        null, WeeklySummaryResult.of("라이브 요약", List.of(), List.of(), List.of(), "gemini-2.5-flash")));
+                        null, WeeklySummaryResult.of("라이브 요약", List.of(), List.of(), List.of(), "gemma4:e2b")));
 
         WeeklySummaryResponse response = service.generateWeeklySummary(1L, true);
 
@@ -394,40 +394,8 @@ class ProjectWeeklySummaryServiceTest {
     }
 
     @Test
-    @DisplayName("generateWeeklySummary_quota소진시_최신캐시로fallback")
-    void generateWeeklySummary_quotaExhausted_returnsStaleFallback() {
-        Task task = task("Quota 일정", TaskStatus.REQUESTED, LocalDateTime.now().plusDays(1), false, null);
-        WeeklySummaryResponse cachedResponse = cachedResponse(WeeklySummaryCacheStatus.LIVE);
-
-        when(projectRepository.findByIdAndOwnerUserId(1L, 1L)).thenReturn(Optional.of(project));
-        when(taskRepository.findAllByProjectIdAndDeletedFalse(1L)).thenReturn(List.of(task));
-        when(taskSyncStateResolver.resolve(task)).thenReturn(snapshot(task, TaskSyncState.SYNC_DISABLED));
-        when(weeklySummaryCacheService.isEnabled()).thenReturn(true);
-        when(weeklySummaryCacheService.find(argThat(key -> key != null && key.startsWith("weekly-summary:v2:exact:"))))
-                .thenReturn(Optional.empty());
-        when(weeklySummaryCacheService.find(argThat(key -> key != null && key.startsWith("weekly-summary:v2:latest:"))))
-                .thenReturn(Optional.of(cachedResponse));
-        when(weeklySummaryGenerator.generate(
-                        eq(project),
-                        argThat(List::isEmpty),
-                        eq(0),
-                        argThat(tasks -> tasks.size() == 1
-                                && "Quota 일정".equals(tasks.get(0).getTask().getTitle())),
-                        eq(1),
-                        any(),
-                        any()))
-                .thenThrow(new WeeklySummaryGenerationException(
-                        com.taskflow.common.ErrorCode.LLM_QUOTA_EXHAUSTED, "quota exceeded", true));
-
-        WeeklySummaryResponse response = service.generateWeeklySummary(1L);
-
-        assertEquals(WeeklySummaryCacheStatus.STALE_FALLBACK, response.getCacheStatus());
-        assertEquals("캐시 요약", response.getUnsynced().getSummary());
-    }
-
-    @Test
-    @DisplayName("generateWeeklySummary_임시rateLimit시_최신캐시로fallback")
-    void generateWeeklySummary_temporaryRateLimit_returnsStaleFallback() {
+    @DisplayName("generateWeeklySummary_LLM일시실패시_최신캐시로fallback")
+    void generateWeeklySummary_temporaryLlmFailure_returnsStaleFallback() {
         Task task =
                 task("Rate limit 일정", TaskStatus.REQUESTED, LocalDateTime.now().plusDays(1), false, null);
         WeeklySummaryResponse cachedResponse = cachedResponse(WeeklySummaryCacheStatus.LIVE);
@@ -450,7 +418,7 @@ class ProjectWeeklySummaryServiceTest {
                         any(),
                         any()))
                 .thenThrow(new WeeklySummaryGenerationException(
-                        com.taskflow.common.ErrorCode.LLM_RATE_LIMITED_TEMPORARY, "rate limited", true));
+                        com.taskflow.common.ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE, "upstream unavailable", true));
 
         WeeklySummaryResponse response = service.generateWeeklySummary(1L);
 
@@ -459,39 +427,7 @@ class ProjectWeeklySummaryServiceTest {
     }
 
     @Test
-    @DisplayName("generateWeeklySummary_unknown429시_최신캐시로fallback")
-    void generateWeeklySummary_unknown429_returnsStaleFallback() {
-        Task task = task("Unknown 일정", TaskStatus.REQUESTED, LocalDateTime.now().plusDays(1), false, null);
-        WeeklySummaryResponse cachedResponse = cachedResponse(WeeklySummaryCacheStatus.LIVE);
-
-        when(projectRepository.findByIdAndOwnerUserId(1L, 1L)).thenReturn(Optional.of(project));
-        when(taskRepository.findAllByProjectIdAndDeletedFalse(1L)).thenReturn(List.of(task));
-        when(taskSyncStateResolver.resolve(task)).thenReturn(snapshot(task, TaskSyncState.SYNC_DISABLED));
-        when(weeklySummaryCacheService.isEnabled()).thenReturn(true);
-        when(weeklySummaryCacheService.find(argThat(key -> key != null && key.startsWith("weekly-summary:v2:exact:"))))
-                .thenReturn(Optional.empty());
-        when(weeklySummaryCacheService.find(argThat(key -> key != null && key.startsWith("weekly-summary:v2:latest:"))))
-                .thenReturn(Optional.of(cachedResponse));
-        when(weeklySummaryGenerator.generate(
-                        eq(project),
-                        argThat(List::isEmpty),
-                        eq(0),
-                        argThat(tasks -> tasks.size() == 1
-                                && "Unknown 일정".equals(tasks.get(0).getTask().getTitle())),
-                        eq(1),
-                        any(),
-                        any()))
-                .thenThrow(new WeeklySummaryGenerationException(
-                        com.taskflow.common.ErrorCode.LLM_429_UNKNOWN, "429 unknown", true));
-
-        WeeklySummaryResponse response = service.generateWeeklySummary(1L);
-
-        assertEquals(WeeklySummaryCacheStatus.STALE_FALLBACK, response.getCacheStatus());
-        assertEquals("캐시 요약", response.getUnsynced().getSummary());
-    }
-
-    @Test
-    @DisplayName("generateWeeklySummary_forceLive면_429실패시_latest캐시fallback을사용하지않는다")
+    @DisplayName("generateWeeklySummary_forceLive면_LLM일시실패시_latest캐시fallback을사용하지않는다")
     void generateWeeklySummary_forceLive_doesNotUseLatestFallback() {
         Task task =
                 task("Force live 일정", TaskStatus.REQUESTED, LocalDateTime.now().plusDays(1), false, null);
@@ -509,7 +445,7 @@ class ProjectWeeklySummaryServiceTest {
                         any(),
                         any()))
                 .thenThrow(new WeeklySummaryGenerationException(
-                        com.taskflow.common.ErrorCode.LLM_429_UNKNOWN, "429 unknown", true));
+                        com.taskflow.common.ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE, "upstream unavailable", true));
 
         assertThrows(WeeklySummaryGenerationException.class, () -> service.generateWeeklySummary(1L, true));
         verify(weeklySummaryCacheService, never())
@@ -546,8 +482,7 @@ class ProjectWeeklySummaryServiceTest {
                 WeeklySummarySectionResponse.of(
                         1,
                         1,
-                        WeeklySummaryResult.of(
-                                "캐시 요약", List.of("캐시 포인트"), List.of(), List.of("캐시 행동"), "gemini-2.5-flash")));
+                        WeeklySummaryResult.of("캐시 요약", List.of("캐시 포인트"), List.of(), List.of("캐시 행동"), "gemma4:e2b")));
     }
 
     private void setField(Object target, String fieldName, Object value) throws Exception {
