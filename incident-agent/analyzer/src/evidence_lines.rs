@@ -4,6 +4,8 @@ use crate::logline::parse_log;
 use crate::mask::{clean, mask_log, mask_message};
 use crate::metric::changed_points;
 use crate::model::{Evidence, Suspect};
+use crate::new_error::can_judge_new;
+use crate::stack::{StackSummary, summarize};
 
 const MAX_LINE_CHARS: usize = 300;
 const COUNT_SUFFIX_ROOM: usize = 20;
@@ -11,8 +13,7 @@ const COUNT_SUFFIX_ROOM: usize = 20;
 #[derive(Debug, Clone)]
 pub(crate) struct EvidenceLine {
     pub(crate) text: String,
-    pub(crate) picked: bool,
-    pub(crate) is_log: bool,
+    pub(crate) citable: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,20 +47,32 @@ pub(crate) fn collect(evidence: &Evidence, suspects: &[Suspect]) -> Vec<Evidence
         };
         ranked.push((rank, log_line(&group, picked)));
     }
-    ranked.extend(metric_lines(evidence));
+    let first_changed = if picked_keys.is_empty() && can_judge_new(evidence) {
+        first_changed_metric_name(suspects)
+    } else {
+        None
+    };
+    let metrics = metric_lines(evidence, first_changed);
+    ranked.extend(metrics);
     ranked.extend(evidence.commits.iter().map(|commit| {
         let text = format!("커밋 {}: {}", commit.sha, commit.files.join(", "));
         (
             6,
             EvidenceLine {
                 text: truncate(&clean(&text), MAX_LINE_CHARS),
-                picked: false,
-                is_log: false,
+                citable: false,
             },
         )
     }));
     ranked.sort_by_key(|(rank, _)| *rank);
     ranked.into_iter().map(|(_, line)| line).collect()
+}
+
+fn first_changed_metric_name(suspects: &[Suspect]) -> Option<&str> {
+    suspects.iter().find_map(|suspect| match suspect {
+        Suspect::FirstChangedMetric { name, .. } => Some(name.as_str()),
+        _ => None,
+    })
 }
 
 fn picked_fingerprints(suspects: &[Suspect]) -> Vec<String> {
@@ -87,8 +100,7 @@ fn log_line(group: &LogGroup, picked: bool) -> EvidenceLine {
     };
     EvidenceLine {
         text,
-        picked,
-        is_log: true,
+        citable: picked,
     }
 }
 
@@ -123,10 +135,21 @@ fn describe(service: &str, text: &str) -> Option<(String, String, Kind)> {
     } else {
         Kind::Warn
     };
-    Some((fingerprint_any_level(text)?.text, mask_log(text), kind))
+    Some((
+        fingerprint_any_level(text)?.text,
+        with_stack_label(mask_log(text), summarize(&entry)),
+        kind,
+    ))
 }
 
-fn metric_lines(evidence: &Evidence) -> Vec<(u8, EvidenceLine)> {
+fn with_stack_label(masked: String, stack: Option<StackSummary>) -> String {
+    match (stack, masked.split_once(" : ")) {
+        (Some(stack), Some((head, rest))) => format!("{head} : [{}] {rest}", stack.label()),
+        _ => masked,
+    }
+}
+
+fn metric_lines(evidence: &Evidence, citable_name: Option<&str>) -> Vec<(u8, EvidenceLine)> {
     evidence
         .metrics
         .iter()
@@ -149,8 +172,7 @@ fn metric_lines(evidence: &Evidence) -> Vec<(u8, EvidenceLine)> {
             let picked = !changed.is_empty();
             let line = EvidenceLine {
                 text: truncate(&text, MAX_LINE_CHARS),
-                picked,
-                is_log: false,
+                citable: picked && citable_name == Some(series.name.as_str()),
             };
             (if picked { 1 } else { 5 }, line)
         })

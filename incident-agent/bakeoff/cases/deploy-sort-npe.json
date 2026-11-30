@@ -1445,7 +1445,6 @@
       "duedate",
       "null",
       "npe"
-    ],
-    "known_gap": "새 오류는 GlobalExceptionHandler가 남겨 logger 클래스와 커밋 파일(TaskService.java)이 달라 관련 커밋을 잇지 못한다. 지문이 \" | \" 앞에서 잘려 예외 종류(NullPointerException)와 원인 클래스(스택 프레임의 TaskService)가 모두 빠진다"
+    ]
   }
 }
