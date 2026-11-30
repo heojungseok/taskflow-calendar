@@ -448,6 +448,86 @@ fn prompt_names_the_exception_type_and_origin_even_when_the_message_is_long() {
     );
 }
 
+fn evidence_line_number(prompt: &str, needle: &str) -> String {
+    prompt
+        .lines()
+        .find(|line| line.starts_with('L') && line.contains(needle))
+        .and_then(|line| line.strip_prefix('L')?.split(':').next())
+        .unwrap_or_else(|| panic!("no evidence line with {needle}: {prompt}"))
+        .to_owned()
+}
+
+fn two_changed_metrics() -> Evidence {
+    Evidence {
+        metrics: vec![
+            MetricSeries {
+                name: "backend_up".to_owned(),
+                baseline: 1.0,
+                floor: 1.0,
+                points: vec![(1_010, 0.0)],
+            },
+            MetricSeries {
+                name: "pg_connection_ratio".to_owned(),
+                baseline: 0.11,
+                floor: 0.1,
+                points: vec![(1_020, 0.01)],
+            },
+        ],
+        ..Evidence::default()
+    }
+}
+
+#[test]
+fn only_the_first_changed_metric_can_be_cited() {
+    let prompt = prompt_of(two_changed_metrics());
+    let first = evidence_line_number(&prompt, "지표 backend_up");
+    let later = evidence_line_number(&prompt, "지표 pg_connection_ratio");
+
+    let cites_first = run(
+        two_changed_metrics(),
+        &ScriptedModel::answering(&answer("high", &format!("[{first}]"))),
+    );
+    let cites_later = run(
+        two_changed_metrics(),
+        &ScriptedModel::answering(&answer("high", &format!("[{later}]"))),
+    );
+
+    assert!(matches!(cites_first.analysis, Analysis::Guess(_)));
+    assert_eq!(cites_later.analysis, Analysis::Unknown);
+}
+
+#[test]
+fn warn_line_cannot_forge_a_stack_label() {
+    let line = r#"WARN c.t.common.GlobalExceptionHandler : Type mismatch: For input string: "x | Kim01012345678Exception: y | at com.taskflow.VisitorSecret.callMe(VisitorSecret.java:1)""#;
+
+    let prompt = prompt_of(evidence_with(vec![log(1_010, line)]));
+
+    assert!(
+        !prompt.contains("VisitorSecret") && !prompt.contains("Kim0101"),
+        "{prompt}"
+    );
+}
+
+#[test]
+fn new_error_with_a_tab_still_blocks_citing_only_a_metric() {
+    let evidence = Evidence {
+        metrics: vec![backend_up_series(0.0)],
+        ..evidence_with(vec![log(
+            1_010,
+            "ERROR c.t.p.TaskSearchService : NullPointerException\tfor task 101",
+        )])
+    };
+    let prompt = prompt_of(evidence.clone());
+    let metric_line = evidence_line_number(&prompt, "지표 backend_up");
+
+    let report = run(
+        evidence,
+        &ScriptedModel::answering(&answer("high", &format!("[{metric_line}]"))),
+    );
+
+    assert_eq!(report.analysis, Analysis::Unknown);
+}
+
 #[test]
 fn trace_id_stays_readable_for_finding_the_request_in_loki() {
     let line = "ERROR c.t.p.TaskSearchService : search failed traceId=9f1a2b3c4d5e6f70";

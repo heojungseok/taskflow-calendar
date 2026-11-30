@@ -19,7 +19,7 @@ fn build(entry: &LogEntry<'_>) -> Fingerprint {
     let rest = cut_at(cut_at(entry.rest, " | "), " traceId=");
     let quoted = replace_quoted(rest, |_, _, _| "\"*\"".to_owned());
     let normalized = mask_secrets(&mask_ids(&mask_identifying(&quoted)));
-    let stack = summarize(entry).map_or_else(String::new, |s| format!(" [{}]", s.label()));
+    let stack = summarize(entry).map_or_else(String::new, |s| format!(" [{}]", s.exception()));
     Fingerprint {
         text: format!(
             "{} {} : {}{stack}",

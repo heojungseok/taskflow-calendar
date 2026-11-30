@@ -38,13 +38,16 @@ fn logger_class(group: &ErrorGroup) -> Option<String> {
     group.logger.rsplit('.').next().map(str::to_owned)
 }
 
-// GlobalExceptionHandler 같은 공용 logger는 예외가 난 곳을 말해 주지 않아 스택의 첫 앱 프레임 클래스를 쓴다.
 fn origin_class(evidence: &Evidence, group: &ErrorGroup) -> Option<String> {
     evidence
         .logs
         .iter()
         .filter(|line| fingerprint(&line.text).is_some_and(|f| f.text == group.fingerprint))
-        .find_map(|line| summarize(&parse_error(&line.text)?)?.origin_class)
+        .find_map(|line| {
+            summarize(&parse_error(&line.text)?)?
+                .origin_class()
+                .map(str::to_owned)
+        })
 }
 
 fn stem(file: &str) -> Option<&str> {

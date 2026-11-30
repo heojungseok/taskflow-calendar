@@ -13,7 +13,6 @@ const COUNT_SUFFIX_ROOM: usize = 20;
 #[derive(Debug, Clone)]
 pub(crate) struct EvidenceLine {
     pub(crate) text: String,
-    pub(crate) picked: bool,
     pub(crate) citable: bool,
 }
 
@@ -48,13 +47,12 @@ pub(crate) fn collect(evidence: &Evidence, suspects: &[Suspect]) -> Vec<Evidence
         };
         ranked.push((rank, log_line(&group, picked)));
     }
-    let log_picked = ranked.iter().any(|(_, line)| line.citable);
-    let mut metrics = metric_lines(evidence);
-    if can_judge_new(evidence) && !log_picked {
-        for (_, line) in &mut metrics {
-            line.citable = line.picked;
-        }
-    }
+    let first_changed = if picked_keys.is_empty() && can_judge_new(evidence) {
+        first_changed_metric_name(suspects)
+    } else {
+        None
+    };
+    let metrics = metric_lines(evidence, first_changed);
     ranked.extend(metrics);
     ranked.extend(evidence.commits.iter().map(|commit| {
         let text = format!("커밋 {}: {}", commit.sha, commit.files.join(", "));
@@ -62,13 +60,19 @@ pub(crate) fn collect(evidence: &Evidence, suspects: &[Suspect]) -> Vec<Evidence
             6,
             EvidenceLine {
                 text: truncate(&clean(&text), MAX_LINE_CHARS),
-                picked: false,
                 citable: false,
             },
         )
     }));
     ranked.sort_by_key(|(rank, _)| *rank);
     ranked.into_iter().map(|(_, line)| line).collect()
+}
+
+fn first_changed_metric_name(suspects: &[Suspect]) -> Option<&str> {
+    suspects.iter().find_map(|suspect| match suspect {
+        Suspect::FirstChangedMetric { name, .. } => Some(name.as_str()),
+        _ => None,
+    })
 }
 
 fn picked_fingerprints(suspects: &[Suspect]) -> Vec<String> {
@@ -96,7 +100,6 @@ fn log_line(group: &LogGroup, picked: bool) -> EvidenceLine {
     };
     EvidenceLine {
         text,
-        picked,
         citable: picked,
     }
 }
@@ -139,7 +142,6 @@ fn describe(service: &str, text: &str) -> Option<(String, String, Kind)> {
     ))
 }
 
-// 스택은 줄 끝에 있어 300자 절단에 잘리므로 예외 종류와 발생 위치를 메시지 앞에 둔다.
 fn with_stack_label(masked: String, stack: Option<StackSummary>) -> String {
     match (stack, masked.split_once(" : ")) {
         (Some(stack), Some((head, rest))) => format!("{head} : [{}] {rest}", stack.label()),
@@ -147,7 +149,7 @@ fn with_stack_label(masked: String, stack: Option<StackSummary>) -> String {
     }
 }
 
-fn metric_lines(evidence: &Evidence) -> Vec<(u8, EvidenceLine)> {
+fn metric_lines(evidence: &Evidence, citable_name: Option<&str>) -> Vec<(u8, EvidenceLine)> {
     evidence
         .metrics
         .iter()
@@ -170,8 +172,7 @@ fn metric_lines(evidence: &Evidence) -> Vec<(u8, EvidenceLine)> {
             let picked = !changed.is_empty();
             let line = EvidenceLine {
                 text: truncate(&text, MAX_LINE_CHARS),
-                picked,
-                citable: false,
+                citable: picked && citable_name == Some(series.name.as_str()),
             };
             (if picked { 1 } else { 5 }, line)
         })

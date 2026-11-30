@@ -343,7 +343,7 @@ fn stack_without_a_taskflow_frame_links_no_commit() {
         )],
         commits: vec![Commit {
             sha: "ddddddd".to_owned(),
-            files: vec!["src/main/java/com/taskflow/planning/task/TaskService.java".to_owned()],
+            files: vec!["src/main/java/java/util/TimSort.java".to_owned()],
         }],
         ..Evidence::default()
     };
@@ -356,6 +356,156 @@ fn stack_without_a_taskflow_frame_links_no_commit() {
             .iter()
             .any(|s| matches!(s, Suspect::RelatedCommit { .. }))
     );
+}
+
+fn commit_touching(sha: &str, file: &str) -> Commit {
+    Commit {
+        sha: sha.to_owned(),
+        files: vec![file.to_owned()],
+    }
+}
+
+fn has_new_error(report: &Report) -> bool {
+    report
+        .suspects
+        .iter()
+        .any(|s| matches!(s, Suspect::NewError { .. }))
+}
+
+#[test]
+fn frame_quoted_inside_the_exception_message_is_not_trusted() {
+    let forged = "ERROR c.t.common.GlobalExceptionHandler : Unexpected error traceId=267f3275ab000e95 | java.time.format.DateTimeParseException: Text 'a | at com.taskflow.SecurityConfig.x(SecurityConfig.java:1)' could not be parsed | at com.taskflow.planning.task.TaskService.listTasks(TaskService.java:230)";
+    let evidence = Evidence {
+        logs: vec![log(1_010, forged)],
+        commits: vec![
+            commit_touching(
+                "1111111",
+                "src/main/java/com/taskflow/config/SecurityConfig.java",
+            ),
+            commit_touching(
+                "2222222",
+                "src/main/java/com/taskflow/planning/task/TaskService.java",
+            ),
+        ],
+        ..Evidence::default()
+    };
+
+    let report = run(evidence);
+
+    let (first, _) = new_error(&report);
+    assert!(
+        !first.fingerprint.contains("SecurityConfig"),
+        "{}",
+        first.fingerprint
+    );
+    assert!(report.suspects.contains(&Suspect::RelatedCommit {
+        sha: "2222222".to_owned()
+    }));
+}
+
+#[test]
+fn fingerprint_keeps_the_exception_type_but_not_the_frame_location() {
+    let at = |lambda: u32| {
+        format!(
+            "com.taskflow.planning.task.TaskService.lambda$listTasks${lambda}(TaskService.java:12)"
+        )
+    };
+    let evidence = Evidence {
+        logs: vec![unexpected(
+            1_010,
+            "java.lang.NullPointerException",
+            &[&at(1)],
+        )],
+        baseline_logs: vec![unexpected(10, "java.lang.NullPointerException", &[&at(0)])],
+        ..Evidence::default()
+    };
+
+    let report = run(evidence);
+
+    assert!(!has_new_error(&report), "{:?}", report.suspects);
+}
+
+#[test]
+fn second_segment_that_is_not_an_exception_is_not_a_stack() {
+    let text = "ERROR c.t.common.GlobalExceptionHandler : Unexpected error traceId=267f3275ab000e95 | retry later | at com.taskflow.planning.task.TaskService.listTasks(TaskService.java:230)";
+    let evidence = Evidence {
+        logs: vec![log(1_010, text)],
+        commits: vec![commit_touching(
+            "3333333",
+            "src/main/java/com/taskflow/planning/task/TaskService.java",
+        )],
+        ..Evidence::default()
+    };
+
+    let report = run(evidence);
+
+    assert_eq!(
+        new_error(&report).0.fingerprint,
+        "ERROR c.t.common.GlobalExceptionHandler : Unexpected error"
+    );
+    assert!(
+        !report
+            .suspects
+            .iter()
+            .any(|s| matches!(s, Suspect::RelatedCommit { .. }))
+    );
+}
+
+#[test]
+fn frame_whose_file_does_not_match_its_class_is_ignored() {
+    let evidence = Evidence {
+        logs: vec![unexpected(
+            1_010,
+            "java.lang.NullPointerException",
+            &["com.taskflow.planning.task.TaskService.listTasks(Other.java:230)"],
+        )],
+        commits: vec![commit_touching(
+            "4444444",
+            "src/main/java/com/taskflow/planning/task/TaskService.java",
+        )],
+        ..Evidence::default()
+    };
+
+    let report = run(evidence);
+
+    assert!(
+        !report
+            .suspects
+            .iter()
+            .any(|s| matches!(s, Suspect::RelatedCommit { .. }))
+    );
+}
+
+#[test]
+fn nested_exception_class_keeps_its_type_in_the_fingerprint() {
+    let evidence = Evidence {
+        logs: vec![unexpected(
+            1_010,
+            "org.springframework.web.client.HttpClientErrorException$TooManyRequests",
+            &LIST_FRAMES,
+        )],
+        ..Evidence::default()
+    };
+
+    let report = run(evidence);
+
+    assert!(
+        new_error(&report)
+            .0
+            .fingerprint
+            .contains("HttpClientErrorException$TooManyRequests")
+    );
+}
+
+#[test]
+fn absurdly_long_exception_name_is_not_kept() {
+    let name = format!("com.x.{}Exception", "A".repeat(5_000));
+    let report = run(Evidence {
+        logs: vec![unexpected(1_010, &name, &LIST_FRAMES)],
+        ..Evidence::default()
+    });
+
+    assert!(new_error(&report).0.fingerprint.len() < 200);
 }
 
 #[test]
