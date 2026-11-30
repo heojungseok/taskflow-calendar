@@ -1,6 +1,8 @@
 package com.taskflow.identity.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
 
 import com.taskflow.identity.security.AuthSession;
 import com.taskflow.identity.security.JwtTokenProvider;
@@ -13,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Limit;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest(properties = "outbox.worker.enabled=false")
 class DemoExpiryIntegrationTest {
@@ -26,6 +29,9 @@ class DemoExpiryIntegrationTest {
     @Autowired
     JwtTokenProvider jwtTokenProvider;
 
+    @MockitoBean
+    DemoIpLimiter demoIpLimiter;
+
     private Long userId;
 
     @AfterEach
@@ -37,7 +43,8 @@ class DemoExpiryIntegrationTest {
 
     @Test
     void persistedDemoJwtAndResponseShareOneExpiryInstant() {
-        AuthSession session = authService.createDemoSession();
+        given(demoIpLimiter.tryAcquire(any(), any())).willReturn(true);
+        AuthSession session = authService.createDemoSession("203.0.113.10");
         userId = session.userId();
         User persisted = users.findById(userId).orElseThrow();
         Instant expiresAt = session.expiresAt();

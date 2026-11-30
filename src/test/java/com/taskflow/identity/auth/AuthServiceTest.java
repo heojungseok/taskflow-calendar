@@ -34,6 +34,7 @@ class AuthServiceTest {
     private static final Long USER_ID = 7L;
     private static final int SESSION_VERSION = 3;
     private static final int MAX_ACTIVE_DEMO = 2;
+    private static final String CLIENT_IP = "203.0.113.7";
 
     @Mock
     private UserRepository userRepository;
@@ -44,11 +45,14 @@ class AuthServiceTest {
     @Mock
     private TaskFlowMetrics metrics;
 
+    @Mock
+    private DemoIpLimiter demoIpLimiter;
+
     private AuthService authService;
 
     @BeforeEach
     void setUp() {
-        authService = new AuthService(userRepository, jwtTokenProvider, metrics, MAX_ACTIVE_DEMO);
+        authService = new AuthService(userRepository, jwtTokenProvider, metrics, demoIpLimiter, MAX_ACTIVE_DEMO);
     }
 
     @Test
@@ -57,12 +61,13 @@ class AuthServiceTest {
         given(savedUser.getId()).willReturn(USER_ID);
         given(savedUser.getSessionVersion()).willReturn(SESSION_VERSION);
         given(savedUser.getProvider()).willReturn(Provider.DEMO);
+        given(demoIpLimiter.tryAcquire(eq(CLIENT_IP), any(Instant.class))).willReturn(true);
         given(userRepository.save(any(User.class))).willReturn(savedUser);
         given(jwtTokenProvider.generateToken(eq(USER_ID), eq(SESSION_VERSION), any(Instant.class)))
                 .willReturn("jwt");
         Instant before = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
-        AuthSession session = authService.createDemoSession();
+        AuthSession session = authService.createDemoSession(CLIENT_IP);
 
         Instant after = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         ArgumentCaptor<Instant> expiresAtCaptor = ArgumentCaptor.forClass(Instant.class);
@@ -84,12 +89,26 @@ class AuthServiceTest {
         given(userRepository.countByProviderAndExpiresAtAfter(eq(Provider.DEMO), any(Instant.class)))
                 .willReturn((long) MAX_ACTIVE_DEMO);
 
-        assertThatThrownBy(() -> authService.createDemoSession())
+        assertThatThrownBy(() -> authService.createDemoSession(CLIENT_IP))
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.DEMO_CAPACITY_REACHED));
         verify(userRepository, never()).save(any(User.class));
         verify(metrics).demoCapacityRejected();
+        verify(demoIpLimiter, never()).tryAcquire(any(), any());
+    }
+
+    @Test
+    @DisplayName("같은 IP의 24시간 DEMO 한도를 넘으면 DEMO를 만들지 않고 거절한다")
+    void createDemoSessionRejectsWhenIpLimitIsReached() {
+        given(demoIpLimiter.tryAcquire(eq(CLIENT_IP), any(Instant.class))).willReturn(false);
+
+        assertThatThrownBy(() -> authService.createDemoSession(CLIENT_IP))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.DEMO_IP_LIMIT));
+        verify(userRepository, never()).save(any(User.class));
+        verify(metrics).demoIpLimitRejected();
     }
 
     @Test

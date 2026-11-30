@@ -23,25 +23,32 @@ public class AuthService {
     private final UserRepository userRepository;
     private final JwtTokenProvider jwtTokenProvider;
     private final TaskFlowMetrics metrics;
+    private final DemoIpLimiter demoIpLimiter;
     private final int maxActiveDemoSessions;
 
     public AuthService(
             UserRepository userRepository,
             JwtTokenProvider jwtTokenProvider,
             TaskFlowMetrics metrics,
+            DemoIpLimiter demoIpLimiter,
             @Value("${taskflow.demo.max-active-sessions:200}") int maxActiveDemoSessions) {
         this.userRepository = userRepository;
         this.jwtTokenProvider = jwtTokenProvider;
         this.metrics = metrics;
+        this.demoIpLimiter = demoIpLimiter;
         this.maxActiveDemoSessions = maxActiveDemoSessions;
     }
 
     @Transactional
-    public AuthSession createDemoSession() {
+    public AuthSession createDemoSession(String clientIp) {
         Instant now = Instant.now();
         if (userRepository.countByProviderAndExpiresAtAfter(Provider.DEMO, now) >= maxActiveDemoSessions) {
             metrics.demoCapacityRejected();
             throw new BusinessException(ErrorCode.DEMO_CAPACITY_REACHED);
+        }
+        if (!demoIpLimiter.tryAcquire(clientIp, now)) {
+            metrics.demoIpLimitRejected();
+            throw new BusinessException(ErrorCode.DEMO_IP_LIMIT);
         }
         Instant expiresAt = now.plusSeconds(86_400).truncatedTo(ChronoUnit.SECONDS);
         User user = userRepository.save(User.createDemoUser(UUID.randomUUID().toString(), expiresAt));

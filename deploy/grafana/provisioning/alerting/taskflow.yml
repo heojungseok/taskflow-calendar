@@ -181,6 +181,33 @@ groups:
             datasourceUid: __expr__
             model: {refId: C, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}, operator: {type: and}, query: {params: [C]}, reducer: {type: last, params: []}, type: query}]}
 
+      - uid: taskflow-demo-capacity-pressure
+        title: demo capacity pressure
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        labels:
+          environment: public-demo
+          service: backend
+          severity: warning
+        annotations:
+          summary: DEMO 수용 한도 압박
+          impact: 활성 DEMO가 전체 상한에 닿았거나 같은 IP가 24시간 DEMO 한도를 넘어, 새 방문자가 DEMO를 시작하지 못하고 있을 수 있습니다.
+          action: '활성 DEMO 수와 IP 한도 거절 추이를 확인하세요. 소수 IP가 반복해서 거절되면 Cloudflare에서 해당 IP를 차단하고, 정상 방문이 많다면 taskflow.demo.max-active-sessions를 올릴지 판단하세요.'
+          check_url: /healthz
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model: {refId: A, expr: '(sum(increase(taskflow_demo_capacity_rejected_total[10m])) + sum(increase(taskflow_demo_ip_limit_rejected_total[10m]))) or vector(0)', instant: true}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}, operator: {type: and}, query: {params: [C]}, reducer: {type: last, params: []}, type: query}]}
+
       - uid: taskflow-worker-backlog
         title: worker backlog
         condition: C
