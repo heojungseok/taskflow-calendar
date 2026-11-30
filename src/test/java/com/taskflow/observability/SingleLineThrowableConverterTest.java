@@ -1,15 +1,19 @@
 package com.taskflow.observability;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.PatternLayout;
 import ch.qos.logback.classic.spi.LoggingEvent;
+import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SingleLineThrowableConverterTest {
 
@@ -34,7 +38,8 @@ class SingleLineThrowableConverterTest {
 
         assertThat(segments).hasSize(3);
         assertThat(segments[1])
-                .startsWith("java.lang.IllegalStateException: bad value x ¦ at com.taskflow.config.SecurityConfig.foo");
+                .startsWith(
+                        "java.lang.IllegalStateException: bad value x  ¦ at com.taskflow.config.SecurityConfig.foo");
         assertThat(segments[2]).startsWith("at " + SERVICE_FRAME + ".listTasks");
     }
 
@@ -45,7 +50,7 @@ class SingleLineThrowableConverterTest {
 
         assertThat(line).doesNotContain("\n", "\r");
         assertThat(segments(line)).hasSize(1);
-        assertThat(line).contains("Type mismatch: x ¦ java.lang.FakeException: y ¦ at com.taskflow.A.b(A.java:1)");
+        assertThat(line).contains("Type mismatch: x  ¦ java.lang.FakeException: y ¦ at com.taskflow.A.b(A.java:1)");
     }
 
     @Test
@@ -104,6 +109,56 @@ class SingleLineThrowableConverterTest {
                         "at " + SERVICE_FRAME + ".listTasks(TaskService.java:230)",
                         "Wrapped by: java.lang.IllegalStateException: outer",
                         "at com.taskflow.planning.task.TaskController.list(TaskController.java:40)");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\n", "\r", "\r\n", "\t", "\u0000", "\u0085", "\u2028", "\u2029", "\u007f"})
+    @DisplayName("모든 제어문자와 줄 구분 문자는 메시지와 예외 메시지에서 공백으로 바뀐다")
+    void everyLineBreakCharacterIsFlattened(String lineBreak) {
+        Throwable error = new IllegalStateException("a" + lineBreak + "b");
+
+        String line = format("c" + lineBreak + "d", error);
+
+        assertThat(line).startsWith("backend: ERROR c.t.Some : c d | java.lang.IllegalStateException: a b");
+        assertThat(line).doesNotContain(lineBreak);
+    }
+
+    @Test
+    @DisplayName("메시지가 없는 예외도 클래스 이름으로 한 줄이 남는다")
+    void exceptionWithoutMessageKeepsItsClassName() {
+        Throwable error = withoutFrames(new IllegalStateException());
+
+        assertThat(segments(format("Unexpected error", error)))
+                .containsExactly("Unexpected error", "java.lang.IllegalStateException");
+    }
+
+    @Test
+    @DisplayName("긴 공백이 이어지는 메시지도 락을 오래 잡지 않고 처리한다")
+    void longWhitespaceRunsAreCheap() {
+        String spaces = " ".repeat(200_000);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(1), () -> {
+            format("x" + spaces + "y", new IllegalStateException("m" + spaces + "n"));
+        });
+    }
+
+    @Test
+    @DisplayName("원인 사슬이 길어도 진짜 루트 원인이 먼저 나온다")
+    void deepCauseChainStartsWithTheRealRoot() {
+        Throwable error = withoutFrames(new IllegalStateException("root"));
+        for (int depth = 0; depth < 30; depth++) {
+            error = withoutFrames(new IllegalStateException("wrapper " + depth, error));
+        }
+
+        String[] segments = segments(format("Unexpected error", error));
+
+        assertThat(segments[1]).isEqualTo("java.lang.IllegalStateException: root");
+        assertThat(segments[segments.length - 1]).isEqualTo("Wrapped by: java.lang.IllegalStateException: wrapper 29");
+    }
+
+    private static Throwable withoutFrames(Throwable error) {
+        error.setStackTrace(new StackTraceElement[0]);
+        return error;
     }
 
     private static StackTraceElement frame(String className, String method, String file, int line) {
