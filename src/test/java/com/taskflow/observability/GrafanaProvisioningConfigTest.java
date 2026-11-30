@@ -117,7 +117,9 @@ class GrafanaProvisioningConfigTest {
     @DisplayName("DEMO 수용 한도 도달과 IP 한도 거절이 10분에 1건이라도 생기면 알린다")
     void demoCapacityPressureAlertWatchesBothRejections() throws Exception {
         assertThat(rule("taskflow-demo-capacity-pressure"))
-                .contains("taskflow_demo_(capacity|ip_limit)_rejected_total")
+                .contains("(sum(increase(taskflow_demo_capacity_rejected_total[10m])) or vector(0))")
+                .contains("(sum(increase(taskflow_demo_ip_limit_rejected_total[10m])) or vector(0))")
+                .doesNotContain("__name__=~")
                 .contains("[10m]")
                 .contains("summary: DEMO 수용 한도 압박");
     }
