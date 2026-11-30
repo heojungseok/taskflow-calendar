@@ -10,6 +10,7 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.data.domain.Limit;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -31,8 +32,8 @@ public class DemoCleanupScheduler {
         Instant now = Instant.now();
         Instant expiredBefore = now.minusSeconds(60);
         for (int batch = 0; batch < MAX_BATCHES_PER_RUN; batch++) {
-            List<User> expired = userRepository.findTop100ByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(
-                    Provider.DEMO, expiredBefore);
+            List<User> expired = userRepository.findByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(
+                    Provider.DEMO, expiredBefore, Limit.of(BATCH_SIZE));
             if (batch == 0) {
                 recordOldestExpiredAge(expired, now);
             }
@@ -55,6 +56,8 @@ public class DemoCleanupScheduler {
             try {
                 if (cleanupService.cleanup(user.getId(), expiredBefore)) {
                     metrics.demoUserExpired();
+                } else {
+                    allCleaned = false;
                 }
             } catch (RuntimeException e) {
                 allCleaned = false;

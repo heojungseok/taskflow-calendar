@@ -32,6 +32,6 @@ final class TaskHistorySnapshot {
         int end = Character.isHighSurrogate(description.charAt(DESCRIPTION_LIMIT - 1))
                 ? DESCRIPTION_LIMIT - 1
                 : DESCRIPTION_LIMIT;
-        return description.substring(0, end) + "…(총 " + description.length() + "자)";
+        return description.substring(0, end) + "…(총 " + description.codePointCount(0, description.length()) + "자)";
     }
 }

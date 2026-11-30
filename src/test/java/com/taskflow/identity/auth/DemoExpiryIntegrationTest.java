@@ -12,6 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.Limit;
 
 @SpringBootTest(properties = "outbox.worker.enabled=false")
 class DemoExpiryIntegrationTest {
@@ -46,11 +47,12 @@ class DemoExpiryIntegrationTest {
         assertThat(jwtTokenProvider.getExpiration(session.token())).isEqualTo(expiresAt);
         assertThat(persisted.isSessionActive(0, expiresAt.minusNanos(1))).isTrue();
         assertThat(persisted.isSessionActive(0, expiresAt)).isFalse();
-        assertThat(users.findTop100ByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(
-                        Provider.DEMO, expiresAt.minusSeconds(1)))
+        assertThat(users.findByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(
+                        Provider.DEMO, expiresAt.minusSeconds(1), Limit.of(100)))
                 .extracting(User::getId)
                 .doesNotContain(userId);
-        assertThat(users.findTop100ByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(Provider.DEMO, expiresAt))
+        assertThat(users.findByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(
+                        Provider.DEMO, expiresAt, Limit.of(100)))
                 .extracting(User::getId)
                 .contains(userId);
     }

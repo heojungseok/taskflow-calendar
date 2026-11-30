@@ -37,7 +37,7 @@ class TaskHistorySnapshotTest {
 
         String snapshot = TaskHistorySnapshot.buildTaskSnapshot(task(description));
 
-        assertThat(snapshot).contains("description=" + "가".repeat(199) + "…(총 211자)");
+        assertThat(snapshot).contains("description=" + "가".repeat(199) + "…(총 210자)");
     }
 
     private static Task task(String description) {

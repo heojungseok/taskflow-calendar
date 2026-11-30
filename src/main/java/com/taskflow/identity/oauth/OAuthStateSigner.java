@@ -15,32 +15,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** 서버에 저장하지 않고 HMAC 서명으로 검증하는 OAuth state. 쿠키와 Google 왕복 값이 같은 문자열이다. */
 @Component
-public class OAuthStateStore {
+public class OAuthStateSigner {
 
     private static final int NONCE_BYTES = 32;
     private static final String HMAC = "HmacSHA256";
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
 
     public enum OAuthAttempt {
-        NORMAL("N"),
-        CONSENT_RETRY("R");
-
-        private final String code;
-
-        OAuthAttempt(String code) {
-            this.code = code;
-        }
-
-        private static Optional<OAuthAttempt> fromCode(String code) {
-            for (OAuthAttempt attempt : values()) {
-                if (attempt.code.equals(code)) {
-                    return Optional.of(attempt);
-                }
-            }
-            return Optional.empty();
-        }
+        NORMAL,
+        CONSENT_RETRY
     }
 
     private final SecureRandom random = new SecureRandom();
@@ -49,11 +33,11 @@ public class OAuthStateStore {
     private final byte[] key;
 
     @Autowired
-    public OAuthStateStore(@Value("${jwt.secret}") String secret) {
+    public OAuthStateSigner(@Value("${jwt.secret}") String secret) {
         this(Clock.systemUTC(), Duration.ofMinutes(10), secret);
     }
 
-    OAuthStateStore(Clock clock, Duration ttl, String secret) {
+    OAuthStateSigner(Clock clock, Duration ttl, String secret) {
         this.clock = clock;
         this.ttl = ttl;
         this.key = hmac(secret.getBytes(StandardCharsets.UTF_8), "oauth-state");
@@ -62,25 +46,28 @@ public class OAuthStateStore {
     public String generateState(OAuthAttempt attempt) {
         byte[] nonce = new byte[NONCE_BYTES];
         random.nextBytes(nonce);
-        String payload = ENCODER.encodeToString(nonce) + "." + attempt.code + "."
+        String payload = ENCODER.encodeToString(nonce) + "." + attempt.name() + "."
                 + clock.instant().getEpochSecond();
         return payload + "." + ENCODER.encodeToString(hmac(key, payload));
     }
 
-    public Optional<OAuthAttempt> consumeState(String state) {
-        if (state == null) {
+    public Optional<OAuthAttempt> verifyState(String state) {
+        int signatureStart = state == null ? -1 : state.lastIndexOf('.');
+        if (signatureStart < 0) {
             return Optional.empty();
         }
-        String[] parts = state.split("\\.", -1);
-        if (parts.length != 4) {
-            return Optional.empty();
-        }
-        String payload = parts[0] + "." + parts[1] + "." + parts[2];
+        String payload = state.substring(0, signatureStart);
         byte[] expected = ENCODER.encode(hmac(key, payload));
-        if (!MessageDigest.isEqual(expected, parts[3].getBytes(StandardCharsets.US_ASCII)) || expired(parts[2])) {
+        byte[] actual = state.substring(signatureStart + 1).getBytes(StandardCharsets.US_ASCII);
+        String[] parts = payload.split("\\.", -1);
+        if (!MessageDigest.isEqual(expected, actual) || parts.length != 3 || expired(parts[2])) {
             return Optional.empty();
         }
-        return OAuthAttempt.fromCode(parts[1]);
+        try {
+            return Optional.of(OAuthAttempt.valueOf(parts[1]));
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
+        }
     }
 
     private boolean expired(String issuedAtSeconds) {

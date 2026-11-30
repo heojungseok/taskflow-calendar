@@ -4,6 +4,7 @@ import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -23,5 +24,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     long countByProviderAndExpiresAtAfter(Provider provider, Instant expiresAt);
 
-    List<User> findTop100ByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(Provider provider, Instant expiresAt);
+    List<User> findByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(
+            Provider provider, Instant expiresAt, Limit limit);
 }

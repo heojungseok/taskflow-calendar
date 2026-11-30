@@ -43,7 +43,7 @@ public class AuthService {
             metrics.demoCapacityRejected();
             throw new BusinessException(ErrorCode.DEMO_CAPACITY_REACHED);
         }
-        Instant expiresAt = Instant.now().plusSeconds(86_400).truncatedTo(ChronoUnit.SECONDS);
+        Instant expiresAt = now.plusSeconds(86_400).truncatedTo(ChronoUnit.SECONDS);
         User user = userRepository.save(User.createDemoUser(UUID.randomUUID().toString(), expiresAt));
         metrics.demoSessionStarted();
         return new AuthSession(

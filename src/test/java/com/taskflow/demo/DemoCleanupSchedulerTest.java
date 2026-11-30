@@ -48,7 +48,7 @@ class DemoCleanupSchedulerTest {
         User second = mock(User.class);
         given(first.getId()).willReturn(1L);
         given(second.getId()).willReturn(2L);
-        given(users.findTop100ByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(eq(Provider.DEMO), any()))
+        given(users.findByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(eq(Provider.DEMO), any(), any()))
                 .willReturn(List.of(first, second));
         doThrow(new IllegalStateException("fk")).when(cleanup).cleanup(eq(1L), any());
 
@@ -64,7 +64,7 @@ class DemoCleanupSchedulerTest {
         DemoCleanupService cleanup = mock(DemoCleanupService.class);
         List<User> fullBatch = expiredUsers(100);
         List<User> lastBatch = expiredUsers(1);
-        given(users.findTop100ByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(eq(Provider.DEMO), any()))
+        given(users.findByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(eq(Provider.DEMO), any(), any()))
                 .willReturn(fullBatch, lastBatch);
         given(cleanup.cleanup(any(), any())).willReturn(true);
 
@@ -79,14 +79,14 @@ class DemoCleanupSchedulerTest {
         UserRepository users = mock(UserRepository.class);
         DemoCleanupService cleanup = mock(DemoCleanupService.class);
         List<User> fullBatch = expiredUsers(100);
-        given(users.findTop100ByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(eq(Provider.DEMO), any()))
+        given(users.findByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(eq(Provider.DEMO), any(), any()))
                 .willReturn(fullBatch);
         given(cleanup.cleanup(any(), any())).willReturn(true);
 
         new DemoCleanupScheduler(users, cleanup, mock(TaskFlowMetrics.class)).cleanupExpiredUsers();
 
         verify(users, times(20))
-                .findTop100ByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(eq(Provider.DEMO), any());
+                .findByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(eq(Provider.DEMO), any(), any());
     }
 
     @Test
@@ -95,7 +95,7 @@ class DemoCleanupSchedulerTest {
         UserRepository users = mock(UserRepository.class);
         DemoCleanupService cleanup = mock(DemoCleanupService.class);
         List<User> fullBatch = expiredUsers(100);
-        given(users.findTop100ByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(eq(Provider.DEMO), any()))
+        given(users.findByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(eq(Provider.DEMO), any(), any()))
                 .willReturn(fullBatch);
         given(cleanup.cleanup(any(), any())).willReturn(true);
         doThrow(new IllegalStateException("fk")).when(cleanup).cleanup(eq(1L), any());
@@ -103,7 +103,24 @@ class DemoCleanupSchedulerTest {
         new DemoCleanupScheduler(users, cleanup, mock(TaskFlowMetrics.class)).cleanupExpiredUsers();
 
         verify(users, times(1))
-                .findTop100ByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(eq(Provider.DEMO), any());
+                .findByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(eq(Provider.DEMO), any(), any());
+    }
+
+    @Test
+    @DisplayName("묶음 안에 지우지 못한 사용자(처리 중 Outbox 등)가 있으면 같은 실행에서 다시 묻지 않는다")
+    void batchWithSkippedUserEndsTheRun() {
+        UserRepository users = mock(UserRepository.class);
+        DemoCleanupService cleanup = mock(DemoCleanupService.class);
+        List<User> fullBatch = expiredUsers(100);
+        given(users.findByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(eq(Provider.DEMO), any(), any()))
+                .willReturn(fullBatch);
+        given(cleanup.cleanup(any(), any())).willReturn(true);
+        given(cleanup.cleanup(eq(1L), any())).willReturn(false);
+
+        new DemoCleanupScheduler(users, cleanup, mock(TaskFlowMetrics.class)).cleanupExpiredUsers();
+
+        verify(users, times(1))
+                .findByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(eq(Provider.DEMO), any(), any());
     }
 
     private static List<User> expiredUsers(int count) {

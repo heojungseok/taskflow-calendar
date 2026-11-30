@@ -1,12 +1,12 @@
 package com.taskflow.identity.web;
 
-import static com.taskflow.identity.oauth.OAuthStateStore.OAuthAttempt.CONSENT_RETRY;
-import static com.taskflow.identity.oauth.OAuthStateStore.OAuthAttempt.NORMAL;
+import static com.taskflow.identity.oauth.OAuthStateSigner.OAuthAttempt.CONSENT_RETRY;
+import static com.taskflow.identity.oauth.OAuthStateSigner.OAuthAttempt.NORMAL;
 
 import com.taskflow.common.ApiResponse;
 import com.taskflow.identity.oauth.GoogleOAuthProperties;
 import com.taskflow.identity.oauth.GoogleOAuthService;
-import com.taskflow.identity.oauth.OAuthStateStore;
+import com.taskflow.identity.oauth.OAuthStateSigner;
 import com.taskflow.identity.oauth.dto.AuthorizeUrlResponse;
 import com.taskflow.identity.oauth.dto.GoogleOAuthResult;
 import com.taskflow.identity.oauth.exception.MissingRefreshTokenException;
@@ -42,7 +42,7 @@ public class GoogleOAuthController {
 
     private final GoogleOAuthProperties properties;
     private final GoogleOAuthService googleOAuthService;
-    private final OAuthStateStore stateStore;
+    private final OAuthStateSigner stateSigner;
     private final SessionCookieService cookieService;
 
     @Value("${app.frontend.base-url}")
@@ -62,14 +62,14 @@ public class GoogleOAuthController {
     }
 
     private ApiResponse<AuthorizeUrlResponse> createAuthorizeResponse(
-            HttpServletResponse response, OAuthStateStore.OAuthAttempt attempt) {
-        String state = stateStore.generateState(attempt);
+            HttpServletResponse response, OAuthStateSigner.OAuthAttempt attempt) {
+        String state = stateSigner.generateState(attempt);
         cookieService.setOAuthState(response, state);
 
         return ApiResponse.success(new AuthorizeUrlResponse(buildAuthorizeUrl(state, attempt)));
     }
 
-    private String buildAuthorizeUrl(String state, OAuthStateStore.OAuthAttempt attempt) {
+    private String buildAuthorizeUrl(String state, OAuthStateSigner.OAuthAttempt attempt) {
         UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(properties.getAuthorizationUri())
                 .queryParam("client_id", properties.getClientId())
                 .queryParam("redirect_uri", properties.getRedirectUri())
@@ -96,13 +96,13 @@ public class GoogleOAuthController {
             @RequestParam(value = "error", required = false) String oauthError,
             @CookieValue(name = SessionCookieService.OAUTH_STATE_COOKIE, required = false) String cookieState,
             HttpServletResponse response) {
-        OAuthStateStore.OAuthAttempt attempt;
+        OAuthStateSigner.OAuthAttempt attempt;
         try {
             if (!sameState(state, cookieState)) {
                 throw new IllegalArgumentException("Invalid or expired OAuth state");
             }
-            attempt = stateStore
-                    .consumeState(state)
+            attempt = stateSigner
+                    .verifyState(state)
                     .orElseThrow(() -> new IllegalArgumentException("Invalid or expired OAuth state"));
         } catch (Exception e) {
             cookieService.clearOAuthState(response);
@@ -136,7 +136,7 @@ public class GoogleOAuthController {
 
         } catch (MissingRefreshTokenException e) {
             if (attempt == NORMAL) {
-                String retryState = stateStore.generateState(CONSENT_RETRY);
+                String retryState = stateSigner.generateState(CONSENT_RETRY);
                 cookieService.setOAuthState(response, retryState);
                 return ResponseEntity.status(HttpStatus.FOUND)
                         .location(URI.create(buildAuthorizeUrl(retryState, CONSENT_RETRY)))
