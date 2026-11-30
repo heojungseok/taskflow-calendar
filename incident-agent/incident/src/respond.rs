@@ -59,6 +59,7 @@ pub(crate) fn execution_result(
     proposal_store::answer_request(conn, request_id, &text)?;
     let finished = Command::Post(Notice::ActionFinished {
         incident: request.incident,
+        action: request.action.clone(),
         outcome: result.outcome().clone(),
         revert_pr: match request.action {
             ProposedAction::Rollback { .. } => result.revert_pr().cloned(),

@@ -91,12 +91,10 @@ fn render_incident(incident: u64, report: &Report, grafana_url: Option<&str>) ->
 }
 
 fn render_proposal(incident: u64, action: &ProposedAction, issued_at_unix: u64) -> Message {
-    let (summary, label) = match action {
-        ProposedAction::RestartBackend => ("backend 재시작".to_owned(), "재시작 승인"),
-        ProposedAction::Rollback { target_sha } => (
-            format!("{} 로 되돌리기", &target_sha.as_str()[..7]),
-            "되돌리기 승인",
-        ),
+    let summary = action_summary(action);
+    let label = match action {
+        ProposedAction::RestartBackend => "재시작 승인",
+        ProposedAction::Rollback { .. } => "되돌리기 승인",
     };
     Message {
         text: format!("**조치 제안 #{incident}** {summary}"),
@@ -109,6 +107,15 @@ fn render_proposal(incident: u64, action: &ProposedAction, issued_at_unix: u64) 
             },
             danger: true,
         }],
+    }
+}
+
+fn action_summary(action: &ProposedAction) -> String {
+    match action {
+        ProposedAction::RestartBackend => "backend 재시작".to_owned(),
+        ProposedAction::Rollback { target_sha } => {
+            format!("{} 로 되돌리기", &target_sha.as_str()[..7])
+        }
     }
 }
 
@@ -152,10 +159,12 @@ pub(crate) fn render(notice: &Notice, grafana_url: Option<&str>) -> Message {
         )),
         Notice::ActionFinished {
             incident,
+            action,
             outcome,
             revert_pr,
         } => plain(format!(
-            "**조치 결과 #{incident}** {}{}",
+            "**조치 결과 #{incident}** {} — {}{}",
+            action_summary(action),
             outcome_text(outcome),
             revert_pr_text(revert_pr.as_ref())
         )),
