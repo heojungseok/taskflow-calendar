@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
 
-use contract::{ActionResult, GitSha};
+use contract::{ActionResult, GitSha, RevertPr};
 use executor::{Clock, Command, CommandRunner, Setup};
 use serde_json::json;
 use tempfile::TempDir;
@@ -28,12 +28,15 @@ impl Clock for FixedClock {
 pub(crate) struct RecordingRunner {
     pub(crate) calls: RefCell<Vec<Command>>,
     pub(crate) failure: Option<String>,
+    pub(crate) revert_pr: Option<RevertPr>,
 }
 
 impl CommandRunner for RecordingRunner {
-    fn run(&self, command: &Command) -> Result<(), String> {
+    fn run(&self, command: &Command) -> Result<Option<RevertPr>, String> {
         self.calls.borrow_mut().push(command.clone());
-        self.failure.clone().map_or(Ok(()), Err)
+        self.failure
+            .clone()
+            .map_or_else(|| Ok(self.revert_pr.clone()), Err)
     }
 }
 

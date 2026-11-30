@@ -60,6 +60,7 @@ pub(crate) fn execution_result(
     let finished = Command::Post(Notice::ActionFinished {
         incident: request.incident,
         outcome: result.outcome().clone(),
+        revert_pr: result.revert_pr().cloned(),
     });
     match result.outcome() {
         Outcome::Executed {} => {

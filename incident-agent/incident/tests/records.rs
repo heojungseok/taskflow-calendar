@@ -88,6 +88,35 @@ fn execution_result_is_reported_once() {
 }
 
 #[test]
+fn the_revert_pr_reported_by_the_executor_reaches_the_result_notice() {
+    let mut incidents = incidents();
+    let incident = open_backend(&mut incidents, true, None);
+    let tick = incidents.handle(Event::Tick, T0 + 960).unwrap();
+    let (_, _, issued) = proposals(&tick).remove(0);
+    let commands = incidents
+        .handle(
+            approval(
+                incident,
+                ProposedAction::RestartBackend,
+                OWNER,
+                CODE,
+                issued,
+            ),
+            issued + 10,
+        )
+        .unwrap();
+    let request = written(&commands).remove(0);
+    let reported = contract::RevertPr::NotCreated {};
+
+    let commands = finish_with_revert_pr(&mut incidents, &request, reported.clone(), issued + 20);
+
+    assert!(commands.iter().any(|c| matches!(
+        c,
+        Command::Post(Notice::ActionFinished { revert_pr: Some(found), .. }) if *found == reported
+    )));
+}
+
+#[test]
 fn audit_log_keeps_who_did_what_without_totp_codes_and_survives_reopening() {
     let path = std::env::temp_dir().join(format!("incident-audit-{}.db", std::process::id()));
     let _ = std::fs::remove_file(&path);

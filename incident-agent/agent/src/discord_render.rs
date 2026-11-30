@@ -1,5 +1,5 @@
 use analyzer::{Analysis, Report, Suspect};
-use contract::Outcome;
+use contract::{Outcome, RevertPr};
 use incident::{Notice, ProposedAction};
 
 use crate::custom_id::CustomId;
@@ -120,6 +120,21 @@ fn outcome_text(outcome: &Outcome) -> String {
     }
 }
 
+fn revert_pr_text(revert_pr: Option<&RevertPr>) -> String {
+    match revert_pr {
+        Some(RevertPr::Created { url }) => {
+            format!(
+                "\n되돌리기 PR을 만들었다. 원인을 확인해 머지하거나 닫아라: {}",
+                url.as_str()
+            )
+        }
+        Some(RevertPr::NotCreated {}) => {
+            "\n되돌리기 PR을 만들지 못했다. main에서 직접 되돌려야 한다".to_owned()
+        }
+        None => String::new(),
+    }
+}
+
 pub(crate) fn render(notice: &Notice, grafana_url: Option<&str>) -> Message {
     match notice {
         Notice::Incident { incident, report } => render_incident(*incident, report, grafana_url),
@@ -135,9 +150,14 @@ pub(crate) fn render(notice: &Notice, grafana_url: Option<&str>) -> Message {
             "알림 {}건이 하루 분석 한도를 넘어 분석하지 않았다",
             alerts.len()
         )),
-        Notice::ActionFinished { incident, outcome } => plain(format!(
-            "**조치 결과 #{incident}** {}",
-            outcome_text(outcome)
+        Notice::ActionFinished {
+            incident,
+            outcome,
+            revert_pr,
+        } => plain(format!(
+            "**조치 결과 #{incident}** {}{}",
+            outcome_text(outcome),
+            revert_pr_text(revert_pr.as_ref())
         )),
     }
 }

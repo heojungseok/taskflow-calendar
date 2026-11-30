@@ -76,6 +76,14 @@ fn is_git_sha(value: &str) -> bool {
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+const REVERT_PR_PREFIX: &str = "https://github.com/heojungseok/taskflow-calendar/pull/";
+
+fn is_revert_pr_url(value: &str) -> bool {
+    value.strip_prefix(REVERT_PR_PREFIX).is_some_and(|number| {
+        (1..=9).contains(&number.len()) && number.bytes().all(|b| b.is_ascii_digit())
+    })
+}
+
 string_value!(
     #[derive(Debug)]
     RequestId,
@@ -99,6 +107,12 @@ string_value!(
     GitSha,
     "target_sha",
     is_git_sha
+);
+string_value!(
+    #[derive(Debug)]
+    RevertPrUrl,
+    "revert_pr_url",
+    is_revert_pr_url
 );
 string_value!(TotpCode, "totp_code", is_totp);
 

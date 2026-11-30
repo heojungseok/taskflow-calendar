@@ -1,12 +1,13 @@
 use std::env;
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{self, ExitCode};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use contract::Outcome;
+use contract::{Outcome, RevertPr, RevertPrUrl};
 use executor::{Clock, Command, CommandRunner, Setup, execute};
 
 const TOTP_SECRET_KEY: &str = "EXECUTOR_TOTP_SECRET";
@@ -14,6 +15,8 @@ const MAX_REQUESTS_PER_RUN: usize = 10;
 const RESTART_TIMEOUT: Duration = Duration::from_secs(120);
 const ROLLBACK_TIMEOUT: Duration = Duration::from_secs(900);
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
+const MAX_OUTPUT_BYTES: u64 = 64 * 1024;
+const REVERT_PR_MARKER: &str = "REVERT_PR_URL=";
 
 struct SystemClock;
 
@@ -31,10 +34,10 @@ struct SystemCommandRunner {
 }
 
 impl CommandRunner for SystemCommandRunner {
-    fn run(&self, command: &Command) -> Result<(), String> {
+    fn run(&self, command: &Command) -> Result<Option<RevertPr>, String> {
         match command {
             Command::RestartBackend { .. } => {
-                run_with_timeout(&self.restart_program, &[], RESTART_TIMEOUT)
+                run_with_timeout(&self.restart_program, &[], RESTART_TIMEOUT).map(|_| None)
             }
             Command::RollbackBackend {
                 observed, target, ..
@@ -42,15 +45,47 @@ impl CommandRunner for SystemCommandRunner {
                 &self.rollback_program,
                 &[observed.as_str(), target.as_str()],
                 ROLLBACK_TIMEOUT,
-            ),
+            )
+            .map(|output| parse_revert_pr(&output)),
         }
     }
 }
 
-fn run_with_timeout(program: &Path, args: &[&str], timeout: Duration) -> Result<(), String> {
+fn parse_revert_pr(output: &str) -> Option<RevertPr> {
+    let value = output
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix(REVERT_PR_MARKER))?;
+    let created = RevertPrUrl::try_from(value.to_owned()).ok();
+    Some(match created {
+        Some(url) => RevertPr::Created { url },
+        None => RevertPr::NotCreated {},
+    })
+}
+
+fn read_tail(file: &mut fs::File) -> String {
+    let length = file.metadata().map_or(0, |metadata| metadata.len());
+    let start = length.saturating_sub(MAX_OUTPUT_BYTES);
+    let mut bytes = Vec::new();
+    let read = file
+        .seek(SeekFrom::Start(start))
+        .and_then(|_| file.take(MAX_OUTPUT_BYTES).read_to_end(&mut bytes));
+    if read.is_err() {
+        return String::new();
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+fn run_with_timeout(program: &Path, args: &[&str], timeout: Duration) -> Result<String, String> {
+    let mut output = tempfile::tempfile()
+        .map_err(|error| format!("could not capture output: {}", error.kind()))?;
+    let stdout = output
+        .try_clone()
+        .map_err(|error| format!("could not capture output: {}", error.kind()))?;
     let mut child = process::Command::new(program)
         .args(args)
         .env_remove(TOTP_SECRET_KEY)
+        .stdout(stdout)
         .process_group(0)
         .spawn()
         .map_err(|error| format!("could not start command: {}", error.kind()))?;
@@ -60,8 +95,10 @@ fn run_with_timeout(program: &Path, args: &[&str], timeout: Duration) -> Result<
             .try_wait()
             .map_err(|error| format!("could not wait for command: {}", error.kind()))?;
         if let Some(status) = waited {
+            let tail = read_tail(&mut output);
+            print!("{tail}");
             return if status.success() {
-                Ok(())
+                Ok(tail)
             } else {
                 Err(format!("command exited with {status}"))
             };
@@ -73,6 +110,7 @@ fn run_with_timeout(program: &Path, args: &[&str], timeout: Duration) -> Result<
                 .args(["-KILL", "--", &group])
                 .status();
             let _ = child.wait();
+            print!("{}", read_tail(&mut output));
             return Err(format!("command timed out after {}s", timeout.as_secs()));
         }
         thread::sleep(POLL_INTERVAL);
@@ -180,7 +218,11 @@ mod tests {
     use std::path::Path;
     use std::time::{Duration, Instant};
 
-    use super::run_with_timeout;
+    use contract::{RevertPr, RevertPrUrl};
+
+    use super::{parse_revert_pr, run_with_timeout};
+
+    const PR_URL: &str = "https://github.com/heojungseok/taskflow-calendar/pull/118";
 
     fn alive(pid: &str) -> bool {
         std::process::Command::new("/bin/kill")
@@ -222,7 +264,59 @@ mod tests {
             Duration::from_secs(5),
         );
 
-        assert_eq!(ok, Ok(()));
+        assert!(ok.is_ok());
         assert!(failed.unwrap_err().contains("exit"));
+    }
+
+    #[test]
+    fn command_output_is_returned_up_to_its_tail() {
+        let script = "yes 0123456789 | head -c 200000; printf '\\nREVERT_PR_URL=none\\n'";
+
+        let output = run_with_timeout(
+            Path::new("/bin/sh"),
+            &["-c", script],
+            Duration::from_secs(5),
+        )
+        .unwrap();
+
+        assert!(output.len() <= 64 * 1024);
+        assert!(output.trim_end().ends_with("REVERT_PR_URL=none"));
+    }
+
+    #[test]
+    fn revert_pr_report_is_read_from_the_last_marker_line() {
+        let created = RevertPr::Created {
+            url: RevertPrUrl::try_from(PR_URL.to_owned()).unwrap(),
+        };
+        let cases = [
+            (
+                format!("rolled back\nREVERT_PR_URL={PR_URL}\n"),
+                Some(created),
+            ),
+            (
+                "REVERT_PR_URL=none\n".to_owned(),
+                Some(RevertPr::NotCreated {}),
+            ),
+            (
+                "REVERT_PR_URL=https://evil.example/x\n".to_owned(),
+                Some(RevertPr::NotCreated {}),
+            ),
+            (
+                format!("REVERT_PR_URL={PR_URL} extra\n"),
+                Some(RevertPr::NotCreated {}),
+            ),
+            ("rolled back\n".to_owned(), None),
+            (String::new(), None),
+        ];
+        for (output, expected) in cases {
+            assert_eq!(parse_revert_pr(&output), expected, "{output:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_last_report_line_counts() {
+        let output = format!("REVERT_PR_URL={PR_URL}\nREVERT_PR_URL=none\n");
+
+        assert_eq!(parse_revert_pr(&output), Some(RevertPr::NotCreated {}));
     }
 }

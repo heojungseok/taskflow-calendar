@@ -1,6 +1,6 @@
 use contract::{
     Action, ActionRequest, ActionResult, DiscordUserId, GitSha, IncidentId, Outcome, RequestId,
-    TotpCode,
+    RevertPr, RevertPrUrl, TotpCode,
 };
 
 const SHA: &str = "1f2a9320000000000000000000000000000000ab";
@@ -140,4 +140,68 @@ fn totp_code_is_hidden_in_debug_output() {
     let printed = format!("{:?}", request(Action::RestartBackend {}));
 
     assert!(!printed.contains("042137"));
+}
+
+const PR_URL: &str = "https://github.com/heojungseok/taskflow-calendar/pull/118";
+
+fn executed() -> ActionResult {
+    ActionResult::new(
+        RequestId::try_from("req-1".to_owned()).unwrap(),
+        Outcome::Executed {},
+        10,
+    )
+}
+
+#[test]
+fn result_with_a_revert_pr_keeps_it_after_writing_and_reading() {
+    let created = RevertPr::Created {
+        url: RevertPrUrl::try_from(PR_URL.to_owned()).unwrap(),
+    };
+    for revert_pr in [created, RevertPr::NotCreated {}] {
+        let result = executed().with_revert_pr(revert_pr);
+        let read_back: ActionResult =
+            serde_json::from_str(&serde_json::to_string(&result).unwrap()).unwrap();
+        assert_eq!(read_back, result);
+    }
+}
+
+#[test]
+fn revert_pr_json_shape_is_fixed_between_executor_and_agent() {
+    let result = executed().with_revert_pr(RevertPr::Created {
+        url: RevertPrUrl::try_from(PR_URL.to_owned()).unwrap(),
+    });
+
+    assert_eq!(
+        serde_json::to_value(&result).unwrap(),
+        serde_json::json!({
+            "request_id": "req-1",
+            "outcome": {"kind": "executed"},
+            "finished_at_unix": 10,
+            "revert_pr": {"kind": "created", "url": PR_URL}
+        })
+    );
+}
+
+#[test]
+fn result_files_written_before_revert_prs_existed_are_still_read() {
+    let old = r#"{"request_id":"req-1","outcome":{"kind":"executed"},"finished_at_unix":10}"#;
+
+    let result: ActionResult = serde_json::from_str(old).unwrap();
+
+    assert_eq!(result.revert_pr(), None);
+}
+
+#[test]
+fn revert_pr_url_only_accepts_pull_requests_of_this_repository() {
+    for bad in [
+        "https://github.com/someone/else/pull/1",
+        "https://github.com/heojungseok/taskflow-calendar/pull/",
+        "https://github.com/heojungseok/taskflow-calendar/pull/12a",
+        "https://github.com/heojungseok/taskflow-calendar/pull/1/files",
+        "http://github.com/heojungseok/taskflow-calendar/pull/1",
+        "https://github.com/heojungseok/taskflow-calendar/pull/1 ",
+        "https://github.com/heojungseok/taskflow-calendar/issues/1",
+    ] {
+        assert!(RevertPrUrl::try_from(bad.to_owned()).is_err(), "{bad}");
+    }
 }

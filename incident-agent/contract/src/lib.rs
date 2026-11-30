@@ -2,7 +2,9 @@ use serde::{Deserialize, Serialize};
 
 mod values;
 
-pub use values::{DiscordUserId, GitSha, IncidentId, InvalidValue, RequestId, TotpCode};
+pub use values::{
+    DiscordUserId, GitSha, IncidentId, InvalidValue, RequestId, RevertPrUrl, TotpCode,
+};
 
 pub const MAX_REQUEST_TTL_SECS: u64 = 600;
 
@@ -118,11 +120,20 @@ impl ActionRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RevertPr {
+    Created { url: RevertPrUrl },
+    NotCreated {},
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActionResult {
     request_id: RequestId,
     outcome: Outcome,
     finished_at_unix: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    revert_pr: Option<RevertPr>,
 }
 
 impl ActionResult {
@@ -131,7 +142,17 @@ impl ActionResult {
             request_id,
             outcome,
             finished_at_unix,
+            revert_pr: None,
         }
+    }
+
+    pub fn with_revert_pr(mut self, revert_pr: RevertPr) -> Self {
+        self.revert_pr = Some(revert_pr);
+        self
+    }
+
+    pub fn revert_pr(&self) -> Option<&RevertPr> {
+        self.revert_pr.as_ref()
     }
 
     pub fn request_id(&self) -> &RequestId {
