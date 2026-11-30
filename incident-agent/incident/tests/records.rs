@@ -2,7 +2,7 @@ mod common;
 
 use common::*;
 use contract::{DiscordUserId, Outcome};
-use incident::{Command, Event, Incidents, Notice, ProposedAction, Verdict};
+use incident::{Command, DeployScope, Event, Incidents, Notice, ProposedAction, Verdict};
 
 fn verdict(incidents: &mut Incidents, incident: u64, by: &str, verdict: Verdict) -> Vec<Command> {
     incidents
@@ -85,6 +85,75 @@ fn execution_result_is_reported_once() {
         })
     )));
     assert!(duplicate.is_empty());
+}
+
+fn restart_request(incidents: &mut Incidents) -> contract::ActionRequest {
+    let incident = open_backend(incidents, true, None);
+    let tick = incidents.handle(Event::Tick, T0 + 960).unwrap();
+    let (_, _, issued) = proposals(&tick).remove(0);
+    let commands = incidents
+        .handle(
+            approval(
+                incident,
+                ProposedAction::RestartBackend,
+                OWNER,
+                CODE,
+                issued,
+            ),
+            issued + 10,
+        )
+        .unwrap();
+    written(&commands).remove(0)
+}
+
+fn rollback_request(incidents: &mut Incidents) -> (contract::ActionRequest, u64) {
+    let incident = open_backend(incidents, true, deploy(DeployScope::Backend, T0 - 3_600));
+    restart_executed(incidents, incident);
+    incidents
+        .handle(
+            Event::AlertsResolved(vec![alert("backend", T0)]),
+            T0 + 1_000,
+        )
+        .unwrap();
+    let recur = receive(incidents, vec![alert("backend", T0 + 1_100)], T0 + 1_100);
+    let (_, action, issued) = proposals(&recur).remove(0);
+    let commands = incidents
+        .handle(approval(incident, action, OWNER, CODE, issued), issued + 10)
+        .unwrap();
+    (written(&commands).remove(0), issued + 20)
+}
+
+fn notified_revert_pr(commands: &[Command]) -> Option<Option<contract::RevertPr>> {
+    commands.iter().find_map(|c| match c {
+        Command::Post(Notice::ActionFinished { revert_pr, .. }) => Some(revert_pr.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_revert_pr_of_a_rollback_reaches_the_result_notice() {
+    let mut incidents = incidents();
+    let (request, now) = rollback_request(&mut incidents);
+    let reported = contract::RevertPr::NotCreated {};
+
+    let commands = finish_with_revert_pr(&mut incidents, &request, reported.clone(), now);
+
+    assert_eq!(notified_revert_pr(&commands), Some(Some(reported)));
+}
+
+#[test]
+fn a_restart_result_never_carries_a_revert_pr_to_the_notice() {
+    let mut incidents = incidents();
+    let request = restart_request(&mut incidents);
+
+    let commands = finish_with_revert_pr(
+        &mut incidents,
+        &request,
+        contract::RevertPr::NotCreated {},
+        T0 + 2_000,
+    );
+
+    assert_eq!(notified_revert_pr(&commands), Some(None));
 }
 
 #[test]

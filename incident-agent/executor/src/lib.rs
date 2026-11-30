@@ -2,7 +2,7 @@ use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::Path;
 
-use contract::{Action, ActionRequest, ActionResult, GitSha, Outcome, RequestId};
+use contract::{Action, ActionRequest, ActionResult, GitSha, Outcome, RequestId, RevertPr};
 
 use guard::Approved;
 
@@ -16,8 +16,10 @@ mod store;
 pub use setup::Setup;
 
 pub trait CommandRunner {
-    fn run(&self, command: &Command) -> Result<(), String>;
+    fn run(&self, command: &Command) -> Result<Option<RevertPr>, String>;
 }
+
+type Decided = (Outcome, Option<RevertPr>);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -46,11 +48,15 @@ pub fn execute(
     if !store::claim(setup, &id)? {
         return Ok(rejected(&id, "request id already used", now));
     }
-    let outcome = match request::load(request_file, &id) {
+    let (outcome, revert_pr) = match request::load(request_file, &id) {
         Ok(request) => decide(&request, setup, runner, now)?,
-        Err(reason) => Outcome::Rejected { reason },
+        Err(reason) => (Outcome::Rejected { reason }, None),
     };
     let result = ActionResult::new(id, outcome, clock.now_unix());
+    let result = match revert_pr {
+        Some(revert_pr) => result.with_revert_pr(revert_pr),
+        None => result,
+    };
     store::record(setup, &result)?;
     Ok(result)
 }
@@ -87,11 +93,9 @@ fn decide(
     setup: &Setup,
     runner: &impl CommandRunner,
     now: u64,
-) -> io::Result<Outcome> {
+) -> io::Result<Decided> {
     if now >= request.expires_at_unix() {
-        return Ok(Outcome::Rejected {
-            reason: "request expired".to_owned(),
-        });
+        return Ok(rejected_outcome("request expired"));
     }
     let approved = match guard::verify(setup, request.totp_code().as_str(), now)? {
         Ok(approved) => approved,
@@ -106,10 +110,13 @@ fn decide(
     }
 }
 
-fn rejected_outcome(reason: &str) -> Outcome {
-    Outcome::Rejected {
-        reason: reason.to_owned(),
-    }
+fn rejected_outcome(reason: &str) -> Decided {
+    (
+        Outcome::Rejected {
+            reason: reason.to_owned(),
+        },
+        None,
+    )
 }
 
 fn rollback(
@@ -117,7 +124,7 @@ fn rollback(
     runner: &impl CommandRunner,
     approved: &Approved,
     target: &GitSha,
-) -> io::Result<Outcome> {
+) -> io::Result<Decided> {
     let command = match journal::rollback_command(&setup.deploy_journal, target) {
         Ok(command) => command,
         Err(reason) => return Ok(rejected_outcome(&reason)),
@@ -134,9 +141,15 @@ fn rollback(
     Ok(run(runner, approved, &command))
 }
 
-fn run(runner: &impl CommandRunner, _approved: &Approved, command: &Command) -> Outcome {
+fn run(runner: &impl CommandRunner, _approved: &Approved, command: &Command) -> Decided {
     match runner.run(command) {
-        Ok(()) => Outcome::Executed {},
-        Err(reason) => Outcome::Failed { reason },
+        Ok(reported) => {
+            let revert_pr = match command {
+                Command::RollbackBackend { .. } => reported,
+                Command::RestartBackend => None,
+            };
+            (Outcome::Executed {}, revert_pr)
+        }
+        Err(reason) => (Outcome::Failed { reason }, None),
     }
 }

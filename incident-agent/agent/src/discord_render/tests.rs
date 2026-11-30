@@ -112,6 +112,7 @@ fn t39_수동_전용과_한도_초과와_조치_결과는_버튼이_없다() {
             &Notice::ActionFinished {
                 incident: 3,
                 outcome,
+                revert_pr: None,
             },
             None,
         );
@@ -208,4 +209,28 @@ fn t39_의심_항목을_짧게_보인다() {
     assert!(text.contains("pg\\_connection\\_ratio") || text.contains("pg_connection_ratio"));
     assert!(text.contains(&SHA[..7]));
     assert!(!text.contains(SHA));
+}
+
+#[test]
+fn rollback_result_tells_where_the_revert_pr_is_or_that_it_must_be_done_by_hand() {
+    let url = "https://github.com/heojungseok/taskflow-calendar/pull/118";
+    let created = contract::RevertPr::Created {
+        url: contract::RevertPrUrl::try_from(url.to_owned()).unwrap(),
+    };
+    for (revert_pr, expected) in [
+        (Some(created), url),
+        (Some(contract::RevertPr::NotCreated {}), "직접"),
+    ] {
+        let message = render(
+            &Notice::ActionFinished {
+                incident: 3,
+                outcome: Outcome::Executed {},
+                revert_pr,
+            },
+            None,
+        );
+
+        assert!(message.text.contains(expected), "{}", message.text);
+        assert!(message.buttons.is_empty());
+    }
 }

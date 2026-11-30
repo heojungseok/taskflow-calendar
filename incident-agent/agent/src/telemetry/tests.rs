@@ -29,6 +29,7 @@ fn finished(outcome: Outcome) -> Command {
     Command::Post(Notice::ActionFinished {
         incident: 1,
         outcome,
+        revert_pr: None,
     })
 }
 

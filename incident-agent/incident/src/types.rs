@@ -1,5 +1,5 @@
 use analyzer::{Alert, Report};
-use contract::{ActionRequest, ActionResult, DiscordUserId, GitSha, Outcome, TotpCode};
+use contract::{ActionRequest, ActionResult, DiscordUserId, GitSha, Outcome, RevertPr, TotpCode};
 
 #[derive(Debug, Clone)]
 pub struct Settings {
@@ -86,6 +86,7 @@ pub enum Notice {
     ActionFinished {
         incident: u64,
         outcome: Outcome,
+        revert_pr: Option<RevertPr>,
     },
 }
 

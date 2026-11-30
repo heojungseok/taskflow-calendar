@@ -201,6 +201,23 @@ pub fn finish(
         .unwrap()
 }
 
+pub fn finish_with_revert_pr(
+    incidents: &mut Incidents,
+    request: &contract::ActionRequest,
+    revert_pr: contract::RevertPr,
+    now: u64,
+) -> Vec<Command> {
+    incidents
+        .handle(
+            Event::ExecutionResult(
+                ActionResult::new(request.request_id().clone(), Outcome::Executed {}, now)
+                    .with_revert_pr(revert_pr),
+            ),
+            now,
+        )
+        .unwrap()
+}
+
 pub fn restart_executed(incidents: &mut Incidents, incident: u64) -> u64 {
     let tick = incidents.handle(Event::Tick, T0 + 960).unwrap();
     let (_, action, issued) = proposals(&tick)
