@@ -1,5 +1,7 @@
 package com.taskflow.identity.auth;
 
+import com.taskflow.common.ErrorCode;
+import com.taskflow.common.exception.BusinessException;
 import com.taskflow.identity.security.AuthSession;
 import com.taskflow.identity.security.JwtTokenProvider;
 import com.taskflow.identity.user.Provider;
@@ -10,6 +12,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,16 +23,27 @@ public class AuthService {
     private final UserRepository userRepository;
     private final JwtTokenProvider jwtTokenProvider;
     private final TaskFlowMetrics metrics;
+    private final int maxActiveDemoSessions;
 
-    public AuthService(UserRepository userRepository, JwtTokenProvider jwtTokenProvider, TaskFlowMetrics metrics) {
+    public AuthService(
+            UserRepository userRepository,
+            JwtTokenProvider jwtTokenProvider,
+            TaskFlowMetrics metrics,
+            @Value("${taskflow.demo.max-active-sessions:200}") int maxActiveDemoSessions) {
         this.userRepository = userRepository;
         this.jwtTokenProvider = jwtTokenProvider;
         this.metrics = metrics;
+        this.maxActiveDemoSessions = maxActiveDemoSessions;
     }
 
     @Transactional
     public AuthSession createDemoSession() {
-        Instant expiresAt = Instant.now().plusSeconds(86_400).truncatedTo(ChronoUnit.SECONDS);
+        Instant now = Instant.now();
+        if (userRepository.countByProviderAndExpiresAtAfter(Provider.DEMO, now) >= maxActiveDemoSessions) {
+            metrics.demoCapacityRejected();
+            throw new BusinessException(ErrorCode.DEMO_CAPACITY_REACHED);
+        }
+        Instant expiresAt = now.plusSeconds(86_400).truncatedTo(ChronoUnit.SECONDS);
         User user = userRepository.save(User.createDemoUser(UUID.randomUUID().toString(), expiresAt));
         metrics.demoSessionStarted();
         return new AuthSession(

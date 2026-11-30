@@ -1,7 +1,7 @@
 package com.taskflow.identity.web;
 
-import static com.taskflow.identity.oauth.OAuthStateStore.OAuthAttempt.CONSENT_RETRY;
-import static com.taskflow.identity.oauth.OAuthStateStore.OAuthAttempt.NORMAL;
+import static com.taskflow.identity.oauth.OAuthStateSigner.OAuthAttempt.CONSENT_RETRY;
+import static com.taskflow.identity.oauth.OAuthStateSigner.OAuthAttempt.NORMAL;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -20,7 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.taskflow.identity.oauth.GoogleOAuthProperties;
 import com.taskflow.identity.oauth.GoogleOAuthService;
-import com.taskflow.identity.oauth.OAuthStateStore;
+import com.taskflow.identity.oauth.OAuthStateSigner;
 import com.taskflow.identity.oauth.dto.GoogleOAuthResult;
 import com.taskflow.identity.oauth.exception.MissingRefreshTokenException;
 import com.taskflow.identity.oauth.exception.MissingRequiredGoogleScopeException;
@@ -62,7 +62,7 @@ class GoogleOAuthControllerTest {
     GoogleOAuthService googleOAuthService;
 
     @MockitoBean
-    OAuthStateStore stateStore;
+    OAuthStateSigner stateSigner;
 
     @MockitoBean
     JwtTokenProvider jwtTokenProvider;
@@ -72,7 +72,7 @@ class GoogleOAuthControllerTest {
 
     @Test
     void authorizeBindsStateToHttpOnlyCallbackCookie() throws Exception {
-        given(stateStore.generateState(NORMAL)).willReturn("state-value");
+        given(stateSigner.generateState(NORMAL)).willReturn("state-value");
         stubOAuthProperties();
 
         mvc.perform(get("/api/oauth/google/authorize"))
@@ -90,7 +90,7 @@ class GoogleOAuthControllerTest {
 
     @Test
     void explicitReconsentUsesServerMarkedStateAndConsentPrompt() throws Exception {
-        given(stateStore.generateState(CONSENT_RETRY)).willReturn("retry-state");
+        given(stateSigner.generateState(CONSENT_RETRY)).willReturn("retry-state");
         stubOAuthProperties();
 
         mvc.perform(get("/api/oauth/google/reconsent"))
@@ -101,18 +101,11 @@ class GoogleOAuthControllerTest {
     }
 
     @Test
-    void authorizeRejectsWhenStateStoreIsFull() throws Exception {
-        given(stateStore.generateState(NORMAL)).willThrow(new IllegalStateException("full"));
-
-        mvc.perform(get("/api/oauth/google/authorize")).andExpect(status().isServiceUnavailable());
-    }
-
-    @Test
     void callbackRequiresMatchingCookieAndNeverRedirectsWithToken() throws Exception {
         GoogleOAuthResult result =
                 new GoogleOAuthResult("user@example.test", "User", "access", "refresh", 3600L, "scope");
         Instant expiresAt = Instant.now().plusSeconds(3600);
-        given(stateStore.consumeState("same")).willReturn(Optional.of(NORMAL));
+        given(stateSigner.verifyState("same")).willReturn(Optional.of(NORMAL));
         given(googleOAuthService.exchangeCodeAndGetUserInfo("code")).willReturn(result);
         given(googleOAuthService.loginOrRegister(result))
                 .willReturn(new AuthSession("secret-jwt", 1L, Provider.GOOGLE, expiresAt));
@@ -138,7 +131,7 @@ class GoogleOAuthControllerTest {
                 .andExpect(header().string("Location", "http://frontend.test/oauth/callback?error=oauth_failed"))
                 .andExpect(cookie().maxAge("OAUTH_STATE", 0));
 
-        verify(stateStore, never()).consumeState(any());
+        verify(stateSigner, never()).verifyState(any());
         verify(googleOAuthService, never()).exchangeCodeAndGetUserInfo(any());
 
         assertThat(output).contains("OAuth callback failed. reason=state_invalid");
@@ -146,7 +139,7 @@ class GoogleOAuthControllerTest {
 
     @Test
     void deniedCallbackAlsoClearsStateCookie(CapturedOutput output) throws Exception {
-        given(stateStore.consumeState("same")).willReturn(Optional.of(NORMAL));
+        given(stateSigner.verifyState("same")).willReturn(Optional.of(NORMAL));
 
         mvc.perform(get("/api/oauth/google/callback")
                         .param("state", "same")
@@ -156,7 +149,7 @@ class GoogleOAuthControllerTest {
                 .andExpect(header().string("Location", "http://frontend.test/oauth/callback?error=consent_cancelled"))
                 .andExpect(cookie().maxAge("OAUTH_STATE", 0));
 
-        verify(stateStore).consumeState("same");
+        verify(stateSigner).verifyState("same");
         verify(googleOAuthService, never()).exchangeCodeAndGetUserInfo(any());
 
         assertThat(output).contains("OAuth callback failed. reason=consent_cancelled");
@@ -166,7 +159,7 @@ class GoogleOAuthControllerTest {
     void missingCalendarPermissionUsesSpecificError(CapturedOutput output) throws Exception {
         GoogleOAuthResult result =
                 new GoogleOAuthResult("user@example.test", "User", "access", "refresh", 3600L, "openid");
-        given(stateStore.consumeState("same")).willReturn(Optional.of(NORMAL));
+        given(stateSigner.verifyState("same")).willReturn(Optional.of(NORMAL));
         given(googleOAuthService.exchangeCodeAndGetUserInfo("code")).willReturn(result);
         given(googleOAuthService.loginOrRegister(result))
                 .willThrow(new MissingRequiredGoogleScopeException("calendar.events.owned"));
@@ -186,8 +179,8 @@ class GoogleOAuthControllerTest {
     @Test
     void missingRefreshTokenAutomaticallyRedirectsToOneConsentRetry() throws Exception {
         GoogleOAuthResult result = oauthResult();
-        given(stateStore.consumeState("same")).willReturn(Optional.of(NORMAL));
-        given(stateStore.generateState(CONSENT_RETRY)).willReturn("retry-state");
+        given(stateSigner.verifyState("same")).willReturn(Optional.of(NORMAL));
+        given(stateSigner.generateState(CONSENT_RETRY)).willReturn("retry-state");
         given(googleOAuthService.exchangeCodeAndGetUserInfo("code")).willReturn(result);
         given(googleOAuthService.loginOrRegister(result)).willThrow(new MissingRefreshTokenException());
         stubOAuthProperties();
@@ -209,7 +202,7 @@ class GoogleOAuthControllerTest {
     @Test
     void missingRefreshTokenAfterConsentRetryStopsWithFixedError(CapturedOutput output) throws Exception {
         GoogleOAuthResult result = oauthResult();
-        given(stateStore.consumeState("same")).willReturn(Optional.of(CONSENT_RETRY));
+        given(stateSigner.verifyState("same")).willReturn(Optional.of(CONSENT_RETRY));
         given(googleOAuthService.exchangeCodeAndGetUserInfo("code")).willReturn(result);
         given(googleOAuthService.loginOrRegister(result)).willThrow(new MissingRefreshTokenException());
 
@@ -222,14 +215,14 @@ class GoogleOAuthControllerTest {
                                 "Location", "http://frontend.test/oauth/callback?error=refresh_token_unavailable"))
                 .andExpect(cookie().maxAge("OAUTH_STATE", 0));
 
-        verify(stateStore, never()).generateState(any());
+        verify(stateSigner, never()).generateState(any());
 
         assertThat(output).contains("OAuth callback failed. reason=refresh_token_unavailable");
     }
 
     @Test
     void googleErrorAndMissingCodeLogDistinctReasons(CapturedOutput output) throws Exception {
-        given(stateStore.consumeState("same")).willReturn(Optional.of(NORMAL));
+        given(stateSigner.verifyState("same")).willReturn(Optional.of(NORMAL));
 
         mvc.perform(get("/api/oauth/google/callback")
                         .param("state", "same")
@@ -246,7 +239,7 @@ class GoogleOAuthControllerTest {
 
     @Test
     void serverFailureLogsReasonWithoutAuthorizationCode(CapturedOutput output) throws Exception {
-        given(stateStore.consumeState("secret-state")).willReturn(Optional.of(NORMAL));
+        given(stateSigner.verifyState("secret-state")).willReturn(Optional.of(NORMAL));
         given(googleOAuthService.exchangeCodeAndGetUserInfo("secret-auth-code"))
                 .willThrow(new RuntimeException("Failed to exchange code for token"));
 

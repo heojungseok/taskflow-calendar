@@ -6,6 +6,7 @@ import com.taskflow.calendarsync.outbox.CalendarOutbox;
 import com.taskflow.calendarsync.outbox.CalendarOutboxRepository;
 import com.taskflow.config.JpaAuditingConfig;
 import com.taskflow.identity.oauth.OAuthGoogleTokenRepository;
+import com.taskflow.identity.user.Provider;
 import com.taskflow.identity.user.User;
 import com.taskflow.identity.user.UserRepository;
 import com.taskflow.planning.project.Project;
@@ -16,6 +17,7 @@ import com.taskflow.planning.task.TaskHistory;
 import com.taskflow.planning.task.TaskHistoryRepository;
 import com.taskflow.planning.task.TaskRepository;
 import java.time.Instant;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -48,6 +50,19 @@ class DemoCleanupRepositoryTest {
 
     @Autowired
     TestEntityManager em;
+
+    @Test
+    @DisplayName("활성 DEMO 수에는 만료 전 DEMO 사용자만 들어가고 만료됐지만 정리 전인 사용자와 Google 사용자는 빠진다")
+    void activeDemoCountIgnoresExpiredAndGoogleUsers() {
+        Instant now = Instant.parse("2126-11-30T12:00:00Z");
+        long before = users.countByProviderAndExpiresAtAfter(Provider.DEMO, now);
+        users.save(User.createDemoUser("active", now.plusSeconds(60)));
+        users.save(User.createDemoUser("expired", now.minusSeconds(60)));
+        users.save(User.createDemoUser("boundary", now));
+        users.save(User.createGoogleUser("count-google@example.test", "google"));
+
+        assertThat(users.countByProviderAndExpiresAtAfter(Provider.DEMO, now)).isEqualTo(before + 1);
+    }
 
     @Test
     void cleanupQueriesRemoveOwnedGraphInOneTransaction() {

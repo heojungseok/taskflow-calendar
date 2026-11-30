@@ -6,8 +6,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import com.taskflow.common.ErrorCode;
+import com.taskflow.common.exception.BusinessException;
 import com.taskflow.identity.security.AuthSession;
 import com.taskflow.identity.security.JwtTokenProvider;
 import com.taskflow.identity.user.Provider;
@@ -18,6 +21,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -29,6 +33,7 @@ class AuthServiceTest {
 
     private static final Long USER_ID = 7L;
     private static final int SESSION_VERSION = 3;
+    private static final int MAX_ACTIVE_DEMO = 2;
 
     @Mock
     private UserRepository userRepository;
@@ -43,7 +48,7 @@ class AuthServiceTest {
 
     @BeforeEach
     void setUp() {
-        authService = new AuthService(userRepository, jwtTokenProvider, metrics);
+        authService = new AuthService(userRepository, jwtTokenProvider, metrics, MAX_ACTIVE_DEMO);
     }
 
     @Test
@@ -71,6 +76,20 @@ class AuthServiceTest {
         verify(userRepository).save(userCaptor.capture());
         assertThat(userCaptor.getValue().getExpiresAt()).isEqualTo(expiresAt);
         verify(metrics).demoSessionStarted();
+    }
+
+    @Test
+    @DisplayName("만료 전 DEMO 사용자가 상한에 이르면 새 DEMO를 만들지 않고 거절한다")
+    void createDemoSessionRejectsWhenActiveDemoUsersReachCapacity() {
+        given(userRepository.countByProviderAndExpiresAtAfter(eq(Provider.DEMO), any(Instant.class)))
+                .willReturn((long) MAX_ACTIVE_DEMO);
+
+        assertThatThrownBy(() -> authService.createDemoSession())
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.DEMO_CAPACITY_REACHED));
+        verify(userRepository, never()).save(any(User.class));
+        verify(metrics).demoCapacityRejected();
     }
 
     @Test
