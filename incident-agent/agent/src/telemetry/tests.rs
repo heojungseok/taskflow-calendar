@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use analyzer::{Analysis, Model, ModelError, SkipReason};
 use contract::Outcome;
-use incident::{Command, Event, Notice, Verdict};
+use incident::{Command, Event, Notice, ProposedAction, Verdict};
 
 use super::*;
 use crate::test_support::{T0, alert, report};
@@ -26,8 +26,13 @@ fn incident(analysis: Analysis) -> Command {
 }
 
 fn finished(outcome: Outcome) -> Command {
+    finished_action(ProposedAction::RestartBackend, outcome)
+}
+
+fn finished_action(action: ProposedAction, outcome: Outcome) -> Command {
     Command::Post(Notice::ActionFinished {
         incident: 1,
+        action,
         outcome,
         revert_pr: None,
     })
@@ -60,13 +65,20 @@ fn t43_모든_라벨_조합을_0으로_미리_보인다() {
         "incident_agent_analyses_total{result=\"skipped\",reason=\"call_limit\"} 0",
         "incident_agent_verdicts_total{verdict=\"wrong\"} 0",
         "incident_agent_action_requests_total 0",
-        "incident_agent_action_results_total{outcome=\"failed\"} 0",
         "incident_agent_limit_exceeded_total 0",
         "incident_agent_model_calls_total{result=\"timeout\"} 0",
         "incident_agent_model_seconds_total{result=\"ok\"} 0",
         "incident_agent_discord_failures_total 0",
     ] {
         assert!(text.contains(series), "{series} not in {text}");
+    }
+    for action in ["restart", "rollback"] {
+        for outcome in ["executed", "rejected", "failed"] {
+            let series = format!(
+                "incident_agent_action_results_total{{action=\"{action}\",outcome=\"{outcome}\"}} 0"
+            );
+            assert!(text.contains(&series), "{series} not in {text}");
+        }
     }
 }
 
@@ -120,11 +132,18 @@ fn t43_실행_결과를_결과별로_센다() {
         finished(Outcome::Failed {
             reason: "z".to_owned(),
         }),
+        finished_action(
+            ProposedAction::Rollback {
+                target_sha: contract::GitSha::try_from("a".repeat(40)).unwrap(),
+            },
+            Outcome::Executed {},
+        ),
     ]);
     for series in [
-        "incident_agent_action_results_total{outcome=\"executed\"} 1",
-        "incident_agent_action_results_total{outcome=\"rejected\"} 1",
-        "incident_agent_action_results_total{outcome=\"failed\"} 2",
+        "incident_agent_action_results_total{action=\"restart\",outcome=\"executed\"} 1",
+        "incident_agent_action_results_total{action=\"restart\",outcome=\"rejected\"} 1",
+        "incident_agent_action_results_total{action=\"restart\",outcome=\"failed\"} 2",
+        "incident_agent_action_results_total{action=\"rollback\",outcome=\"executed\"} 1",
     ] {
         assert!(text.contains(series), "{series} not in {text}");
     }

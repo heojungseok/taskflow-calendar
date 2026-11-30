@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use analyzer::{Analysis, Model, ModelError, SkipReason};
 use contract::Outcome;
-use incident::{Command, Event, Notice, Verdict};
+use incident::{Command, Event, Notice, ProposedAction, Verdict};
 
 type Labels = Vec<(String, String)>;
 
@@ -53,8 +53,14 @@ impl Default for Telemetry {
         for verdict in ["correct", "wrong"] {
             telemetry.add(VERDICTS, &[("verdict", verdict)], 0.0);
         }
-        for outcome in ["executed", "rejected", "failed"] {
-            telemetry.add(ACTION_RESULTS, &[("outcome", outcome)], 0.0);
+        for action in ["restart", "rollback"] {
+            for outcome in ["executed", "rejected", "failed"] {
+                telemetry.add(
+                    ACTION_RESULTS,
+                    &[("action", action), ("outcome", outcome)],
+                    0.0,
+                );
+            }
         }
         for result in MODEL_RESULTS {
             telemetry.add(MODEL_CALLS, &[("result", result)], 0.0);
@@ -120,13 +126,23 @@ impl Telemetry {
     pub(crate) fn observe_command(&self, command: &Command) {
         match command {
             Command::Post(Notice::Incident { report, .. }) => self.count_analysis(&report.analysis),
-            Command::Post(Notice::ActionFinished { outcome, .. }) => {
+            Command::Post(Notice::ActionFinished {
+                action, outcome, ..
+            }) => {
+                let action = match action {
+                    ProposedAction::RestartBackend => "restart",
+                    ProposedAction::Rollback { .. } => "rollback",
+                };
                 let label = match outcome {
                     Outcome::Executed {} => "executed",
                     Outcome::Rejected { .. } => "rejected",
                     Outcome::Failed { .. } => "failed",
                 };
-                self.add(ACTION_RESULTS, &[("outcome", label)], 1.0);
+                self.add(
+                    ACTION_RESULTS,
+                    &[("action", action), ("outcome", label)],
+                    1.0,
+                );
             }
             Command::Post(Notice::LimitExceeded(_)) => self.add(LIMIT_EXCEEDED, &[], 1.0),
             Command::WriteRequest(_) => self.add(ACTION_REQUESTS, &[], 1.0),

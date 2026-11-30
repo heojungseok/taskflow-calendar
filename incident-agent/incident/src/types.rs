@@ -85,6 +85,7 @@ pub enum Notice {
     },
     ActionFinished {
         incident: u64,
+        action: ProposedAction,
         outcome: Outcome,
         revert_pr: Option<RevertPr>,
     },

@@ -111,6 +111,7 @@ fn t39_수동_전용과_한도_초과와_조치_결과는_버튼이_없다() {
         let message = render(
             &Notice::ActionFinished {
                 incident: 3,
+                action: ProposedAction::RestartBackend,
                 outcome,
                 revert_pr: None,
             },
@@ -224,6 +225,7 @@ fn rollback_result_tells_where_the_revert_pr_is_or_that_it_must_be_done_by_hand(
         let message = render(
             &Notice::ActionFinished {
                 incident: 3,
+                action: ProposedAction::Rollback { target_sha: sha() },
                 outcome: Outcome::Executed {},
                 revert_pr,
             },
@@ -232,5 +234,28 @@ fn rollback_result_tells_where_the_revert_pr_is_or_that_it_must_be_done_by_hand(
 
         assert!(message.text.contains(expected), "{}", message.text);
         assert!(message.buttons.is_empty());
+    }
+}
+
+#[test]
+fn action_result_names_which_action_ran() {
+    for (action, expected) in [
+        (ProposedAction::RestartBackend, "backend 재시작".to_owned()),
+        (
+            ProposedAction::Rollback { target_sha: sha() },
+            format!("{} 로 되돌리기", &SHA[..7]),
+        ),
+    ] {
+        let message = render(
+            &Notice::ActionFinished {
+                incident: 3,
+                action,
+                outcome: Outcome::Executed {},
+                revert_pr: None,
+            },
+            None,
+        );
+
+        assert!(message.text.contains(&expected), "{}", message.text);
     }
 }

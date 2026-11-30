@@ -80,6 +80,7 @@ fn execution_result_is_reported_once() {
     assert!(first.iter().any(|c| matches!(
         c,
         Command::Post(Notice::ActionFinished {
+            action: ProposedAction::RestartBackend,
             outcome: Outcome::Executed {},
             ..
         })
@@ -139,6 +140,28 @@ fn the_revert_pr_of_a_rollback_reaches_the_result_notice() {
     let commands = finish_with_revert_pr(&mut incidents, &request, reported.clone(), now);
 
     assert_eq!(notified_revert_pr(&commands), Some(Some(reported)));
+}
+
+#[test]
+fn a_rollback_result_notice_names_the_rollback_and_its_target() {
+    let mut incidents = incidents();
+    let (request, now) = rollback_request(&mut incidents);
+    let contract::Action::Rollback { target_sha } = request.action().clone() else {
+        panic!("not a rollback request");
+    };
+
+    let commands = finish_with_revert_pr(
+        &mut incidents,
+        &request,
+        contract::RevertPr::NotCreated {},
+        now,
+    );
+
+    let action = commands.iter().find_map(|c| match c {
+        Command::Post(Notice::ActionFinished { action, .. }) => Some(action.clone()),
+        _ => None,
+    });
+    assert_eq!(action, Some(ProposedAction::Rollback { target_sha }));
 }
 
 #[test]
