@@ -14,6 +14,7 @@ public class TaskFlowMetrics {
 
     private final MeterRegistry registry;
     private final Counter demoSessionsStarted;
+    private final Counter demoCapacityRejected;
     private final Counter demoUsersExpired;
     private final Counter demoCleanupFailures;
     private final Counter demoTasksCreated;
@@ -25,6 +26,7 @@ public class TaskFlowMetrics {
     public TaskFlowMetrics(MeterRegistry registry) {
         this.registry = registry;
         this.demoSessionsStarted = registry.counter("demo_sessions_started_total");
+        this.demoCapacityRejected = registry.counter("taskflow_demo_capacity_rejected_total");
         this.demoUsersExpired = registry.counter("demo_users_expired_total");
         this.demoCleanupFailures = registry.counter("demo_cleanup_failures_total");
         this.demoTasksCreated = registry.counter("demo_task_creations_total");
@@ -49,6 +51,10 @@ public class TaskFlowMetrics {
 
     public void demoSessionStarted() {
         demoSessionsStarted.increment();
+    }
+
+    public void demoCapacityRejected() {
+        demoCapacityRejected.increment();
     }
 
     public void demoUserExpired() {

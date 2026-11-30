@@ -3,40 +3,26 @@ package com.taskflow.identity.oauth;
 import static com.taskflow.identity.oauth.OAuthStateStore.OAuthAttempt.CONSENT_RETRY;
 import static com.taskflow.identity.oauth.OAuthStateStore.OAuthAttempt.NORMAL;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class OAuthStateStoreTest {
 
     private static final Instant NOW = Instant.parse("2026-08-19T12:00:00Z");
+    private static final String SECRET = "test-secret-test-secret-test-secret-test-secret";
+
+    private final MutableClock clock = new MutableClock(NOW);
+    private final OAuthStateStore store = new OAuthStateStore(clock, Duration.ofMinutes(10), SECRET);
 
     @Test
-    void stateIsOneTimeAndExpiresAfterTenMinutes() {
-        OAuthStateStore store = new OAuthStateStore(Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofMinutes(10), 1_000);
-        String state = store.generateState(NORMAL);
-
-        assertThat(state).hasSizeGreaterThanOrEqualTo(43);
-        assertThat(store.consumeState(state)).contains(NORMAL);
-        assertThat(store.consumeState(state)).isEmpty();
-
-        MutableClock clock = new MutableClock(NOW);
-        OAuthStateStore expiredStore = new OAuthStateStore(clock, Duration.ofMinutes(10), 1_000);
-        String expired = expiredStore.generateState(CONSENT_RETRY);
-        clock.instant = NOW.plus(Duration.ofMinutes(10));
-
-        assertThat(expiredStore.consumeState(expired)).isEmpty();
-    }
-
-    @Test
-    void stateCarriesTheServerAuthorizedOAuthAttempt() {
-        OAuthStateStore store = new OAuthStateStore(Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofMinutes(10), 1_000);
-
+    @DisplayName("발급한 state는 서버가 정한 OAuth 시도 종류로 검증된다")
+    void issuedStateCarriesTheServerAuthorizedAttempt() {
         String normal = store.generateState(NORMAL);
         String retry = store.generateState(CONSENT_RETRY);
 
@@ -45,14 +31,43 @@ class OAuthStateStoreTest {
     }
 
     @Test
-    void fullStoreRejectsNewStateWithoutEvictingValidState() {
-        OAuthStateStore store = new OAuthStateStore(Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofMinutes(10), 1);
-        String existing = store.generateState(NORMAL);
+    @DisplayName("state의 어느 부분이든 바꾸면 거절한다")
+    void tamperedStateIsRejected() {
+        String state = store.generateState(NORMAL);
+        String forgedAttempt = state.replace(".N.", ".R.");
+        String flipped = state.substring(0, state.length() - 1) + (state.endsWith("A") ? "B" : "A");
 
-        assertThatThrownBy(() -> store.generateState(CONSENT_RETRY))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("capacity");
-        assertThat(store.consumeState(existing)).contains(NORMAL);
+        assertThat(store.consumeState(forgedAttempt)).isEmpty();
+        assertThat(store.consumeState(flipped)).isEmpty();
+        assertThat(store.consumeState("not-a-state")).isEmpty();
+        assertThat(store.consumeState(null)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("다른 비밀로 서명한 state는 거절한다")
+    void stateSignedWithAnotherSecretIsRejected() {
+        String foreign = new OAuthStateStore(clock, Duration.ofMinutes(10), SECRET + "x").generateState(NORMAL);
+
+        assertThat(store.consumeState(foreign)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("발급 뒤 10분이 지나면 거절한다")
+    void stateExpiresAfterTenMinutes() {
+        String state = store.generateState(CONSENT_RETRY);
+        clock.instant = NOW.plus(Duration.ofMinutes(10));
+
+        assertThat(store.consumeState(state)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("서버에 저장하지 않으므로 발급을 반복해도 막히지 않는다")
+    void issuingManyStatesNeverFails() {
+        for (int i = 0; i < 5_000; i++) {
+            store.generateState(NORMAL);
+        }
+
+        assertThat(store.consumeState(store.generateState(NORMAL))).contains(NORMAL);
     }
 
     private static final class MutableClock extends Clock {

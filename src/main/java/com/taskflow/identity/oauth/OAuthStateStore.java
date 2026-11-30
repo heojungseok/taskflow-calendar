@@ -1,74 +1,104 @@
 package com.taskflow.identity.oauth;
 
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/**
- * OAuth State 파라미터 관리
- * CSRF 방어를 위한 state 검증 (In-Memory 저장)
- */
+/** 서버에 저장하지 않고 HMAC 서명으로 검증하는 OAuth state. 쿠키와 Google 왕복 값이 같은 문자열이다. */
 @Component
 public class OAuthStateStore {
 
-    private static final int STATE_BYTES = 32;
+    private static final int NONCE_BYTES = 32;
+    private static final String HMAC = "HmacSHA256";
+    private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
 
     public enum OAuthAttempt {
-        NORMAL,
-        CONSENT_RETRY
-    }
+        NORMAL("N"),
+        CONSENT_RETRY("R");
 
-    private record StateEntry(Instant createdAt, OAuthAttempt attempt) {}
+        private final String code;
 
-    private final Map<String, StateEntry> stateMap = new ConcurrentHashMap<>();
-    private final SecureRandom random = new SecureRandom();
-    private final Duration ttl;
-    private final int capacity;
-    private Clock clock;
-
-    public OAuthStateStore() {
-        this(Clock.systemUTC(), Duration.ofMinutes(10), 1_000);
-    }
-
-    OAuthStateStore(Clock clock, Duration ttl, int capacity) {
-        this.clock = clock;
-        this.ttl = ttl;
-        this.capacity = capacity;
-    }
-
-    /**
-     * State 생성 (UUID)
-     */
-    public synchronized String generateState(OAuthAttempt attempt) {
-        Instant now = clock.instant();
-        stateMap.entrySet()
-                .removeIf(entry -> !entry.getValue().createdAt().plus(ttl).isAfter(now));
-        if (stateMap.size() >= capacity) {
-            throw new IllegalStateException("OAuth state capacity exceeded");
+        OAuthAttempt(String code) {
+            this.code = code;
         }
 
-        byte[] bytes = new byte[STATE_BYTES];
-        random.nextBytes(bytes);
-        String state = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        stateMap.put(state, new StateEntry(now, attempt));
-        return state;
-    }
-
-    /**
-     * State 검증 및 삭제 (1회용)
-     * 10분 이내 생성된 state만 유효
-     */
-    public Optional<OAuthAttempt> consumeState(String state) {
-        StateEntry entry = stateMap.remove(state);
-        if (entry == null || !entry.createdAt().plus(ttl).isAfter(clock.instant())) {
+        private static Optional<OAuthAttempt> fromCode(String code) {
+            for (OAuthAttempt attempt : values()) {
+                if (attempt.code.equals(code)) {
+                    return Optional.of(attempt);
+                }
+            }
             return Optional.empty();
         }
-        return Optional.of(entry.attempt());
+    }
+
+    private final SecureRandom random = new SecureRandom();
+    private final Clock clock;
+    private final Duration ttl;
+    private final byte[] key;
+
+    @Autowired
+    public OAuthStateStore(@Value("${jwt.secret}") String secret) {
+        this(Clock.systemUTC(), Duration.ofMinutes(10), secret);
+    }
+
+    OAuthStateStore(Clock clock, Duration ttl, String secret) {
+        this.clock = clock;
+        this.ttl = ttl;
+        this.key = hmac(secret.getBytes(StandardCharsets.UTF_8), "oauth-state");
+    }
+
+    public String generateState(OAuthAttempt attempt) {
+        byte[] nonce = new byte[NONCE_BYTES];
+        random.nextBytes(nonce);
+        String payload = ENCODER.encodeToString(nonce) + "." + attempt.code + "."
+                + clock.instant().getEpochSecond();
+        return payload + "." + ENCODER.encodeToString(hmac(key, payload));
+    }
+
+    public Optional<OAuthAttempt> consumeState(String state) {
+        if (state == null) {
+            return Optional.empty();
+        }
+        String[] parts = state.split("\\.", -1);
+        if (parts.length != 4) {
+            return Optional.empty();
+        }
+        String payload = parts[0] + "." + parts[1] + "." + parts[2];
+        byte[] expected = ENCODER.encode(hmac(key, payload));
+        if (!MessageDigest.isEqual(expected, parts[3].getBytes(StandardCharsets.US_ASCII)) || expired(parts[2])) {
+            return Optional.empty();
+        }
+        return OAuthAttempt.fromCode(parts[1]);
+    }
+
+    private boolean expired(String issuedAtSeconds) {
+        try {
+            Instant issuedAt = Instant.ofEpochSecond(Long.parseLong(issuedAtSeconds));
+            return !issuedAt.plus(ttl).isAfter(clock.instant());
+        } catch (NumberFormatException e) {
+            return true;
+        }
+    }
+
+    private static byte[] hmac(byte[] key, String message) {
+        try {
+            Mac mac = Mac.getInstance(HMAC);
+            mac.init(new SecretKeySpec(key, HMAC));
+            return mac.doFinal(message.getBytes(StandardCharsets.UTF_8));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("HMAC unavailable", e);
+        }
     }
 }

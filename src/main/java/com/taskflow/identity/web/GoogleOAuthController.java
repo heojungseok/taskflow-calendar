@@ -63,13 +63,7 @@ public class GoogleOAuthController {
 
     private ApiResponse<AuthorizeUrlResponse> createAuthorizeResponse(
             HttpServletResponse response, OAuthStateStore.OAuthAttempt attempt) {
-        String state;
-        try {
-            state = stateStore.generateState(attempt);
-        } catch (IllegalStateException e) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    HttpStatus.SERVICE_UNAVAILABLE, "OAuth temporarily unavailable");
-        }
+        String state = stateStore.generateState(attempt);
         cookieService.setOAuthState(response, state);
 
         return ApiResponse.success(new AuthorizeUrlResponse(buildAuthorizeUrl(state, attempt)));
@@ -142,15 +136,11 @@ public class GoogleOAuthController {
 
         } catch (MissingRefreshTokenException e) {
             if (attempt == NORMAL) {
-                try {
-                    String retryState = stateStore.generateState(CONSENT_RETRY);
-                    cookieService.setOAuthState(response, retryState);
-                    return ResponseEntity.status(HttpStatus.FOUND)
-                            .location(URI.create(buildAuthorizeUrl(retryState, CONSENT_RETRY)))
-                            .build();
-                } catch (IllegalStateException stateCapacityExceeded) {
-                    return callbackFailed("state_store_full", "oauth_failed");
-                }
+                String retryState = stateStore.generateState(CONSENT_RETRY);
+                cookieService.setOAuthState(response, retryState);
+                return ResponseEntity.status(HttpStatus.FOUND)
+                        .location(URI.create(buildAuthorizeUrl(retryState, CONSENT_RETRY)))
+                        .build();
             }
             return callbackFailed("refresh_token_unavailable", "refresh_token_unavailable");
         } catch (MissingRequiredGoogleScopeException e) {

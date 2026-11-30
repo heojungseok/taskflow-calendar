@@ -88,6 +88,7 @@ public class GlobalExceptionHandler {
         return switch (errorCode) {
             case TASK_STATUS_TRANSITION_NOT_ALLOWED, DEMO_RESOURCE_LIMIT -> HttpStatus.CONFLICT;
             case DEMO_MUTATION_LIMIT -> HttpStatus.TOO_MANY_REQUESTS;
+            case DEMO_CAPACITY_REACHED -> HttpStatus.SERVICE_UNAVAILABLE;
             case VALIDATION_ERROR, SCHEDULE_INVALID, CALENDAR_SYNC_REQUIRES_DUE_AT -> HttpStatus.BAD_REQUEST;
             case LLM_CONFIG_INVALID, LLM_UPSTREAM_TEMPORARY_FAILURE, LLM_TIMEOUT -> HttpStatus.SERVICE_UNAVAILABLE;
             case LLM_INVALID_RESPONSE -> HttpStatus.BAD_GATEWAY;

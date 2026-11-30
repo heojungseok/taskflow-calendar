@@ -21,5 +21,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("select u from User u where u.id = :id")
     Optional<User> findByIdForUpdate(@Param("id") Long id);
 
+    long countByProviderAndExpiresAtAfter(Provider provider, Instant expiresAt);
+
     List<User> findTop100ByProviderAndExpiresAtLessThanEqualOrderByExpiresAtAsc(Provider provider, Instant expiresAt);
 }

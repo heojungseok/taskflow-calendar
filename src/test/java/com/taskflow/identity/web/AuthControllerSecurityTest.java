@@ -14,6 +14,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.taskflow.common.ErrorCode;
+import com.taskflow.common.exception.BusinessException;
 import com.taskflow.identity.auth.AuthService;
 import com.taskflow.identity.security.AuthSession;
 import com.taskflow.identity.security.JwtAuthenticationFilter;
@@ -26,6 +28,7 @@ import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -118,6 +121,17 @@ class AuthControllerSecurityTest {
                 .andExpect(cookie().value("TASKFLOW_SESSION", TOKEN))
                 .andExpect(jsonPath("$.data.authenticated").value(true))
                 .andExpect(jsonPath("$.data.userType").value("DEMO"));
+    }
+
+    @Test
+    @DisplayName("DEMO 수용 한도를 넘으면 503과 DEMO_CAPACITY_REACHED를 돌려주고 세션 쿠키를 주지 않는다")
+    void demoSessionAtCapacityReturnsServiceUnavailable() throws Exception {
+        given(authService.createDemoSession()).willThrow(new BusinessException(ErrorCode.DEMO_CAPACITY_REACHED));
+
+        mvc.perform(withCsrf(post("/api/auth/demo")))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error.code").value("DEMO_CAPACITY_REACHED"))
+                .andExpect(cookie().doesNotExist("TASKFLOW_SESSION"));
     }
 
     @Test

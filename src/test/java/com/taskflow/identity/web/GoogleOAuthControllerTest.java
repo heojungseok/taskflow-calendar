@@ -101,13 +101,6 @@ class GoogleOAuthControllerTest {
     }
 
     @Test
-    void authorizeRejectsWhenStateStoreIsFull() throws Exception {
-        given(stateStore.generateState(NORMAL)).willThrow(new IllegalStateException("full"));
-
-        mvc.perform(get("/api/oauth/google/authorize")).andExpect(status().isServiceUnavailable());
-    }
-
-    @Test
     void callbackRequiresMatchingCookieAndNeverRedirectsWithToken() throws Exception {
         GoogleOAuthResult result =
                 new GoogleOAuthResult("user@example.test", "User", "access", "refresh", 3600L, "scope");
