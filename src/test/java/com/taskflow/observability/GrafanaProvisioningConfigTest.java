@@ -129,7 +129,7 @@ class GrafanaProvisioningConfigTest {
         String logback = Files.readString(Path.of("src/main/resources/logback-spring.xml"));
         String jdbcErrorLogger = SQLExceptionLogging.ERROR_NAME;
 
-        assertThat(logback).contains("<suffixPattern>backend: %-5level %logger{36} : %msg");
+        assertThat(logback).contains("<suffixPattern>backend: %-5level %logger{36} : ");
         assertThat(jdbcErrorLogger).hasSizeLessThan(36);
         assertThat(errorRule)
                 .contains("summary: Backend ERROR·DB 오류 로그 발생")

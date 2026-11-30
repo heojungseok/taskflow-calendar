@@ -10,7 +10,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,13 +25,7 @@ class LogbackSyslogPatternTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        String logback = Files.readString(Path.of("src/main/resources/logback-spring.xml"));
-        Matcher matcher = Pattern.compile("<suffixPattern>(.*)</suffixPattern>").matcher(logback);
-        assertThat(matcher.find()).isTrue();
-        layout = new PatternLayout();
-        layout.setContext(context);
-        layout.setPattern(matcher.group(1).replace("&lt;", "<").replace("&gt;", ">"));
-        layout.start();
+        layout = SyslogLayouts.create(context);
     }
 
     @Test
