@@ -52,14 +52,7 @@ class IncidentKnowledgeSignatureTest {
     }
 
     private PatternLayout syslogLayout() throws IOException {
-        String logback = Files.readString(Path.of("src/main/resources/logback-spring.xml"));
-        Matcher matcher = Pattern.compile("<suffixPattern>(.*)</suffixPattern>").matcher(logback);
-        assertThat(matcher.find()).isTrue();
-        PatternLayout layout = new PatternLayout();
-        layout.setContext(new LoggerContext());
-        layout.setPattern(matcher.group(1).replace("&lt;", "<").replace("&gt;", ">"));
-        layout.start();
-        return layout;
+        return SyslogLayouts.create(new LoggerContext());
     }
 
     private LoggingEvent errorEvent(String loggerName) {
