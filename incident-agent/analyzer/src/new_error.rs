@@ -2,9 +2,16 @@ use std::cmp::Reverse;
 
 use crate::fingerprint::fingerprint;
 use crate::logline::request_trace_id;
-use crate::model::{ErrorGroup, Evidence, LogLine, Suspect};
+use crate::model::{ErrorGroup, Evidence, LogLine, Missing, Suspect};
 
 const MAX_TRACE_IDS: usize = 3;
+
+pub(crate) fn can_judge_new(evidence: &Evidence) -> bool {
+    !evidence
+        .missing
+        .iter()
+        .any(|gap| matches!(gap, Missing::Logs | Missing::Baseline))
+}
 
 pub(crate) fn new_error_suspect(evidence: &Evidence) -> Option<Suspect> {
     let baseline: Vec<String> = fingerprints(&evidence.baseline_logs)

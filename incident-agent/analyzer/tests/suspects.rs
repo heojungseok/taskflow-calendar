@@ -268,6 +268,96 @@ fn commit_is_found_even_when_the_class_name_contains_digits() {
     }));
 }
 
+fn unexpected(at: u64, exception: &str, frames: &[&str]) -> LogLine {
+    let stack: String = frames
+        .iter()
+        .map(|frame| format!(" | at {frame}"))
+        .collect();
+    log(
+        at,
+        &format!(
+            "ERROR c.t.common.GlobalExceptionHandler : Unexpected error traceId=267f3275ab000e9{} | {exception}: boom{stack}",
+            at % 10
+        ),
+    )
+}
+
+const LIST_FRAMES: [&str; 2] = [
+    "java.base/java.util.TimSort.sort(TimSort.java:220)",
+    "com.taskflow.planning.task.TaskService.listTasks(TaskService.java:230)",
+];
+
+#[test]
+fn unexpected_errors_of_different_exception_types_are_different_new_errors() {
+    let evidence = Evidence {
+        logs: vec![
+            unexpected(1_010, "java.lang.NullPointerException", &LIST_FRAMES),
+            unexpected(1_020, "java.lang.IllegalStateException", &LIST_FRAMES),
+            unexpected(1_021, "java.lang.IllegalStateException", &LIST_FRAMES),
+        ],
+        ..Evidence::default()
+    };
+
+    let report = run(evidence);
+
+    let (first, most_frequent) = new_error(&report);
+    assert!(
+        first.fingerprint.contains("NullPointerException"),
+        "{}",
+        first.fingerprint
+    );
+    let most_frequent = most_frequent.expect("second exception type is its own group");
+    assert!(most_frequent.fingerprint.contains("IllegalStateException"));
+    assert_eq!(most_frequent.count, 2);
+}
+
+#[test]
+fn commit_touching_the_class_in_the_stack_is_the_commit_suspect() {
+    let evidence = Evidence {
+        logs: vec![unexpected(
+            1_010,
+            "java.lang.NullPointerException",
+            &LIST_FRAMES,
+        )],
+        commits: vec![Commit {
+            sha: "ddddddd".to_owned(),
+            files: vec!["src/main/java/com/taskflow/planning/task/TaskService.java".to_owned()],
+        }],
+        ..Evidence::default()
+    };
+
+    let report = run(evidence);
+
+    assert!(report.suspects.contains(&Suspect::RelatedCommit {
+        sha: "ddddddd".to_owned()
+    }));
+}
+
+#[test]
+fn stack_without_a_taskflow_frame_links_no_commit() {
+    let evidence = Evidence {
+        logs: vec![unexpected(
+            1_010,
+            "java.lang.NullPointerException",
+            &LIST_FRAMES[..1],
+        )],
+        commits: vec![Commit {
+            sha: "ddddddd".to_owned(),
+            files: vec!["src/main/java/com/taskflow/planning/task/TaskService.java".to_owned()],
+        }],
+        ..Evidence::default()
+    };
+
+    let report = run(evidence);
+
+    assert!(
+        !report
+            .suspects
+            .iter()
+            .any(|s| matches!(s, Suspect::RelatedCommit { .. }))
+    );
+}
+
 #[test]
 fn at_most_three_suspects_one_of_each_kind() {
     let mut evidence = usual_and_new_errors();

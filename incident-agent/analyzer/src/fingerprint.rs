@@ -1,5 +1,6 @@
 use crate::logline::{LogEntry, parse_error, parse_log, replace_quoted};
 use crate::mask::{mask_identifying, mask_secrets};
+use crate::stack::summarize;
 
 pub(crate) struct Fingerprint {
     pub(crate) text: String,
@@ -18,9 +19,10 @@ fn build(entry: &LogEntry<'_>) -> Fingerprint {
     let rest = cut_at(cut_at(entry.rest, " | "), " traceId=");
     let quoted = replace_quoted(rest, |_, _, _| "\"*\"".to_owned());
     let normalized = mask_secrets(&mask_ids(&mask_identifying(&quoted)));
+    let stack = summarize(entry).map_or_else(String::new, |s| format!(" [{}]", s.label()));
     Fingerprint {
         text: format!(
-            "{} {} : {}",
+            "{} {} : {}{stack}",
             entry.level.as_str(),
             entry.logger,
             normalized.trim()

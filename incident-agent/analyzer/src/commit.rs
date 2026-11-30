@@ -1,6 +1,9 @@
 use std::path::Path;
 
+use crate::fingerprint::fingerprint;
+use crate::logline::parse_error;
 use crate::model::{Commit, ErrorGroup, Evidence, Suspect};
+use crate::stack::summarize;
 
 pub(crate) fn related_commit(evidence: &Evidence, new_error: &Suspect) -> Option<Suspect> {
     let Suspect::NewError {
@@ -13,17 +16,35 @@ pub(crate) fn related_commit(evidence: &Evidence, new_error: &Suspect) -> Option
     [Some(first), most_frequent.as_ref()]
         .into_iter()
         .flatten()
-        .find_map(|group| find_commit(&evidence.commits, group))
+        .find_map(|group| find_commit(evidence, group))
         .map(|commit| Suspect::RelatedCommit {
             sha: commit.sha.clone(),
         })
 }
 
-fn find_commit<'a>(commits: &'a [Commit], group: &ErrorGroup) -> Option<&'a Commit> {
-    let class = group.logger.rsplit('.').next()?;
-    commits
+fn find_commit<'a>(evidence: &'a Evidence, group: &ErrorGroup) -> Option<&'a Commit> {
+    let classes = [logger_class(group), origin_class(evidence, group)];
+    evidence.commits.iter().find(|commit| {
+        commit.files.iter().any(|file| {
+            classes
+                .iter()
+                .flatten()
+                .any(|class| stem(file) == Some(class))
+        })
+    })
+}
+
+fn logger_class(group: &ErrorGroup) -> Option<String> {
+    group.logger.rsplit('.').next().map(str::to_owned)
+}
+
+// GlobalExceptionHandler 같은 공용 logger는 예외가 난 곳을 말해 주지 않아 스택의 첫 앱 프레임 클래스를 쓴다.
+fn origin_class(evidence: &Evidence, group: &ErrorGroup) -> Option<String> {
+    evidence
+        .logs
         .iter()
-        .find(|commit| commit.files.iter().any(|file| stem(file) == Some(class)))
+        .filter(|line| fingerprint(&line.text).is_some_and(|f| f.text == group.fingerprint))
+        .find_map(|line| summarize(&parse_error(&line.text)?)?.origin_class)
 }
 
 fn stem(file: &str) -> Option<&str> {

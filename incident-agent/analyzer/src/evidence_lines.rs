@@ -4,6 +4,8 @@ use crate::logline::parse_log;
 use crate::mask::{clean, mask_log, mask_message};
 use crate::metric::changed_points;
 use crate::model::{Evidence, Suspect};
+use crate::new_error::can_judge_new;
+use crate::stack::{StackSummary, summarize};
 
 const MAX_LINE_CHARS: usize = 300;
 const COUNT_SUFFIX_ROOM: usize = 20;
@@ -12,7 +14,7 @@ const COUNT_SUFFIX_ROOM: usize = 20;
 pub(crate) struct EvidenceLine {
     pub(crate) text: String,
     pub(crate) picked: bool,
-    pub(crate) is_log: bool,
+    pub(crate) citable: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,7 +48,14 @@ pub(crate) fn collect(evidence: &Evidence, suspects: &[Suspect]) -> Vec<Evidence
         };
         ranked.push((rank, log_line(&group, picked)));
     }
-    ranked.extend(metric_lines(evidence));
+    let log_picked = ranked.iter().any(|(_, line)| line.citable);
+    let mut metrics = metric_lines(evidence);
+    if can_judge_new(evidence) && !log_picked {
+        for (_, line) in &mut metrics {
+            line.citable = line.picked;
+        }
+    }
+    ranked.extend(metrics);
     ranked.extend(evidence.commits.iter().map(|commit| {
         let text = format!("커밋 {}: {}", commit.sha, commit.files.join(", "));
         (
@@ -54,7 +63,7 @@ pub(crate) fn collect(evidence: &Evidence, suspects: &[Suspect]) -> Vec<Evidence
             EvidenceLine {
                 text: truncate(&clean(&text), MAX_LINE_CHARS),
                 picked: false,
-                is_log: false,
+                citable: false,
             },
         )
     }));
@@ -88,7 +97,7 @@ fn log_line(group: &LogGroup, picked: bool) -> EvidenceLine {
     EvidenceLine {
         text,
         picked,
-        is_log: true,
+        citable: picked,
     }
 }
 
@@ -123,7 +132,19 @@ fn describe(service: &str, text: &str) -> Option<(String, String, Kind)> {
     } else {
         Kind::Warn
     };
-    Some((fingerprint_any_level(text)?.text, mask_log(text), kind))
+    Some((
+        fingerprint_any_level(text)?.text,
+        with_stack_label(mask_log(text), summarize(&entry)),
+        kind,
+    ))
+}
+
+// 스택은 줄 끝에 있어 300자 절단에 잘리므로 예외 종류와 발생 위치를 메시지 앞에 둔다.
+fn with_stack_label(masked: String, stack: Option<StackSummary>) -> String {
+    match (stack, masked.split_once(" : ")) {
+        (Some(stack), Some((head, rest))) => format!("{head} : [{}] {rest}", stack.label()),
+        _ => masked,
+    }
 }
 
 fn metric_lines(evidence: &Evidence) -> Vec<(u8, EvidenceLine)> {
@@ -150,7 +171,7 @@ fn metric_lines(evidence: &Evidence) -> Vec<(u8, EvidenceLine)> {
             let line = EvidenceLine {
                 text: truncate(&text, MAX_LINE_CHARS),
                 picked,
-                is_log: false,
+                citable: false,
             };
             (if picked { 1 } else { 5 }, line)
         })

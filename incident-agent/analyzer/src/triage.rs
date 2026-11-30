@@ -9,7 +9,7 @@ use crate::model::{
     Alert, Analysis, Evidence, Knowledge, Missing, Report, Service, SkipReason, Suspect, Trail,
     Window,
 };
-use crate::new_error::new_error_suspect;
+use crate::new_error::{can_judge_new, new_error_suspect};
 use crate::ports::{Clock, EvidenceSource, Model};
 use crate::prompt::{self, Prompt};
 
@@ -102,11 +102,7 @@ fn collect_evidence(
 }
 
 fn suspects_for(evidence: &Evidence) -> Vec<Suspect> {
-    let can_judge_new = !evidence
-        .missing
-        .iter()
-        .any(|gap| matches!(gap, Missing::Logs | Missing::Baseline));
-    let new_error = if can_judge_new {
+    let new_error = if can_judge_new(evidence) {
         new_error_suspect(evidence)
     } else {
         None

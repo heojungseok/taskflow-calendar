@@ -60,11 +60,7 @@ fn interpret(answer: &str, lines: &[EvidenceLine]) -> Analysis {
             cited.push(n);
         }
     }
-    let cites_picked_log = cited.iter().any(|n| {
-        let line = &lines[n - 1];
-        line.picked && line.is_log
-    });
-    if !cites_picked_log {
+    if !cited.iter().any(|n| lines[n - 1].citable) {
         return Analysis::Unknown;
     }
     Analysis::Guess(Guess::new(cause, evidence, confidence, cited))

@@ -13,6 +13,7 @@ mod model;
 mod new_error;
 mod ports;
 mod prompt;
+mod stack;
 mod triage;
 
 pub use analysis::ANSWER_SCHEMA;

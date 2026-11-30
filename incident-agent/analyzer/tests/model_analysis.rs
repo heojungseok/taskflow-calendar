@@ -392,6 +392,62 @@ fn answer_citing_only_a_changed_metric_while_new_errors_exist_is_unknown() {
     assert_eq!(report.analysis, Analysis::Unknown);
 }
 
+fn backend_up_series(value: f64) -> MetricSeries {
+    MetricSeries {
+        name: "backend_up".to_owned(),
+        baseline: 1.0,
+        floor: 1.0,
+        points: vec![(1_010, value)],
+    }
+}
+
+#[test]
+fn answer_citing_a_changed_metric_is_a_guess_when_the_logs_hold_no_cause() {
+    let evidence = Evidence {
+        metrics: vec![backend_up_series(0.0)],
+        ..Evidence::default()
+    };
+
+    let report = run(evidence, &ScriptedModel::answering(&answer("high", "[1]")));
+
+    assert!(
+        matches!(report.analysis, Analysis::Guess(_)),
+        "{:?}",
+        report.analysis
+    );
+}
+
+#[test]
+fn answer_citing_only_an_unchanged_metric_is_unknown() {
+    let evidence = Evidence {
+        metrics: vec![backend_up_series(1.0)],
+        ..Evidence::default()
+    };
+
+    let report = run(evidence, &ScriptedModel::answering(&answer("high", "[1]")));
+
+    assert_eq!(report.analysis, Analysis::Unknown);
+}
+
+#[test]
+fn prompt_names_the_exception_type_and_origin_even_when_the_message_is_long() {
+    let long_message = "x".repeat(400);
+    let line = format!(
+        "ERROR c.t.common.GlobalExceptionHandler : Unexpected error traceId=267f3275ab000e95 | java.lang.NullPointerException: {long_message} | at java.base/java.util.TimSort.sort(TimSort.java:220) | at com.taskflow.planning.task.TaskService.listTasks(TaskService.java:230)"
+    );
+
+    let prompt = prompt_of(evidence_with(vec![log(1_010, &line)]));
+
+    let evidence_line = prompt
+        .lines()
+        .find(|line| line.starts_with("L1:"))
+        .expect("evidence line");
+    assert!(
+        evidence_line.contains("NullPointerException @ TaskService.listTasks"),
+        "{evidence_line}"
+    );
+}
+
 #[test]
 fn trace_id_stays_readable_for_finding_the_request_in_loki() {
     let line = "ERROR c.t.p.TaskSearchService : search failed traceId=9f1a2b3c4d5e6f70";
