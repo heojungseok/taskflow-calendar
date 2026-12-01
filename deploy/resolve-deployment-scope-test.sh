@@ -52,6 +52,7 @@ assert_plan() {
   expected_approval=$5
   target=$6
   expected_agent=${7:-}
+  expected_observability=${8:-}
 
   output=$(sh "$repo/deploy/resolve-deployment-scope.sh" "$repo/production.env" "$target")
   printf '%s\n' "$output" | grep -Fx "DEPLOY_SCOPE=$expected_scope" >/dev/null
@@ -59,6 +60,9 @@ assert_plan() {
   printf '%s\n' "$output" | grep -Fx "NEXT_FRONTEND_GIT_SHA=$expected_frontend" >/dev/null
   if [ -n "$expected_agent" ]; then
     printf '%s\n' "$output" | grep -Fx "NEXT_AGENT_GIT_SHA=$expected_agent" >/dev/null
+  fi
+  if [ -n "$expected_observability" ]; then
+    printf '%s\n' "$output" | grep -Fx "NEXT_OBSERVABILITY_GIT_SHA=$expected_observability" >/dev/null
   fi
   printf '%s\n' "$output" | grep -Fx "MIGRATION_CHANGED=$expected_migration" >/dev/null
   printf '%s\n' "$output" | grep -Fx "REQUIRES_APPROVAL=$expected_approval" >/dev/null
@@ -227,7 +231,8 @@ git -C "$repo" commit -qm 'monitoring config'
 monitoring_sha=$(git -C "$repo" rev-parse HEAD)
 
 write_env "$lockfile_sha" "$frontend_config_sha"
-assert_plan full "$monitoring_sha" "$monitoring_sha" false true "$monitoring_sha"
+# 관측 설정만 바뀌면 승인 없이 observability로 배포하고 OBSERVABILITY_GIT_SHA만 올린다
+assert_plan observability "$lockfile_sha" "$frontend_config_sha" false false "$monitoring_sha" "" "$monitoring_sha"
 
 mkdir -p "$repo/deploy/grafana/dashboards"
 printf '%s\n' '{}' >"$repo/deploy/grafana/dashboards/taskflow.json"
@@ -236,7 +241,7 @@ git -C "$repo" commit -qm 'grafana config'
 grafana_sha=$(git -C "$repo" rev-parse HEAD)
 
 write_env "$monitoring_sha" "$monitoring_sha"
-assert_plan full "$grafana_sha" "$grafana_sha" false true "$grafana_sha"
+assert_plan observability "$monitoring_sha" "$monitoring_sha" false false "$grafana_sha" "" "$grafana_sha"
 
 mkdir -p "$repo/deploy/postgres"
 printf '%s\n' '#!/bin/sh' >"$repo/deploy/postgres/init-roles.sh"
@@ -247,7 +252,7 @@ postgres_init_sha=$(git -C "$repo" rev-parse HEAD)
 write_env "$grafana_sha" "$grafana_sha"
 assert_plan full "$postgres_init_sha" "$postgres_init_sha" false true "$postgres_init_sha"
 
-# 로그 수집 설정만 바뀌어도 full 배포로 잡혀야 한다. 목록에 빠지면 unknown으로 막히거나 조용히 건너뛴다.
+# 로그 수집 설정도 관측 설정이다. 목록에 빠지면 unknown으로 막히거나 조용히 건너뛴다.
 mkdir -p "$repo/deploy/loki"
 printf '%s\n' 'auth_enabled: false' >"$repo/deploy/loki/loki.yml"
 git -C "$repo" add deploy/loki/loki.yml
@@ -255,7 +260,7 @@ git -C "$repo" commit -qm 'loki config'
 loki_sha=$(git -C "$repo" rev-parse HEAD)
 
 write_env "$postgres_init_sha" "$postgres_init_sha"
-assert_plan full "$loki_sha" "$loki_sha" false true "$loki_sha"
+assert_plan observability "$postgres_init_sha" "$postgres_init_sha" false false "$loki_sha" "" "$loki_sha"
 
 mkdir -p "$repo/deploy/alloy"
 printf '%s\n' 'loki.write "local" {}' >"$repo/deploy/alloy/config.alloy"
@@ -264,7 +269,10 @@ git -C "$repo" commit -qm 'alloy config'
 alloy_sha=$(git -C "$repo" rev-parse HEAD)
 
 write_env "$loki_sha" "$loki_sha"
-assert_plan full "$alloy_sha" "$alloy_sha" false true "$alloy_sha"
+assert_plan observability "$loki_sha" "$loki_sha" false false "$alloy_sha" "" "$alloy_sha"
+# 관측 설정을 따로 배포한 뒤에는 OBSERVABILITY_GIT_SHA를 기준으로 본다
+printf 'OBSERVABILITY_GIT_SHA=%s\n' "$alloy_sha" >>"$repo/production.env"
+assert_plan none "$loki_sha" "$loki_sha" false false "$alloy_sha" "" "$alloy_sha"
 
 mkdir -p "$repo/deploy/container-stats"
 printf '%s\n' '#!/bin/sh' >"$repo/deploy/container-stats/collect.sh"
@@ -273,7 +281,8 @@ git -C "$repo" commit -qm 'container stats collector'
 container_stats_sha=$(git -C "$repo" rev-parse HEAD)
 
 write_env "$alloy_sha" "$alloy_sha"
-assert_plan full "$container_stats_sha" "$container_stats_sha" false true "$container_stats_sha"
+# 호스트에서 바로 실행되는 수집기 스크립트는 full·승인이다
+assert_plan full "$container_stats_sha" "$container_stats_sha" false true "$container_stats_sha" "" "$container_stats_sha"
 
 printf '%s\n' '#!/bin/sh' >"$repo/deploy/container-stats/collect-test.sh"
 git -C "$repo" add deploy/container-stats/collect-test.sh
@@ -289,7 +298,43 @@ git -C "$repo" commit -qam 'backend and frontend'
 both_sha=$(git -C "$repo" rev-parse HEAD)
 
 write_env "$alloy_sha" "$alloy_sha"
-assert_plan full "$both_sha" "$both_sha" false true "$both_sha"
+assert_plan full "$both_sha" "$both_sha" false true "$both_sha" "$both_sha" "$both_sha"
+
+# 문서(.md)는 어디에 있어도 배포 대상이 아니다
+md_base=$(git -C "$repo" rev-parse HEAD)
+mkdir -p "$repo/scripts"
+printf '%s\n' notes >"$repo/scripts/notes.md"
+git -C "$repo" add scripts/notes.md
+git -C "$repo" commit -qm 'docs'
+md_sha=$(git -C "$repo" rev-parse HEAD)
+write_env "$md_base" "$md_base"
+assert_plan none "$md_base" "$md_base" false false "$md_sha"
+
+# 하위 디렉터리의 테스트 이름 파일은 여전히 수집기 변경이다(glob의 *는 /를 넘지 않는다)
+mkdir -p "$repo/deploy/container-stats/sub"
+printf '%s\n' '#!/bin/sh' >"$repo/deploy/container-stats/sub/collect-test.sh"
+git -C "$repo" add deploy/container-stats/sub/collect-test.sh
+git -C "$repo" commit -qm 'nested collector file'
+nested_sha=$(git -C "$repo" rev-parse HEAD)
+write_env "$md_sha" "$md_sha"
+assert_plan full "$nested_sha" "$nested_sha" false true "$nested_sha"
+
+# Grafana provisioning은 운영 env 비밀을 끼워 넣을 수 있어 full·승인이다
+mkdir -p "$repo/deploy/grafana/provisioning/alerting"
+printf '%s\n' 'apiVersion: 1' >"$repo/deploy/grafana/provisioning/alerting/taskflow.yml"
+git -C "$repo" add deploy/grafana/provisioning/alerting/taskflow.yml
+git -C "$repo" commit -qm 'grafana alerting'
+alerting_sha=$(git -C "$repo" rev-parse HEAD)
+write_env "$nested_sha" "$nested_sha"
+assert_plan full "$alerting_sha" "$alerting_sha" false true "$alerting_sha"
+
+# 관측 설정이 다른 범위와 함께 바뀌면 full이다
+printf '%s\n' 'auth_enabled: true' >"$repo/deploy/loki/loki.yml"
+printf '%s\n' 'backend-observability-mix' >"$repo/src/main/java/App.java"
+git -C "$repo" commit -qam 'loki and backend'
+mixed_sha=$(git -C "$repo" rev-parse HEAD)
+write_env "$alerting_sha" "$alerting_sha"
+assert_plan full "$mixed_sha" "$mixed_sha" false true "$mixed_sha" "" "$mixed_sha"
 
 write_env "$base_sha" "$frontend_sha"
 assert_plan backend "$frontend_sha" "$frontend_sha" false false "$frontend_sha"
