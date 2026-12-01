@@ -39,8 +39,9 @@ class GoogleUsagePolicyTest {
         metrics = mock(TaskFlowMetrics.class);
         policy = new GoogleUsagePolicy(window, metrics, Clock.fixed(NOW, ZoneOffset.UTC));
         user = mock(User.class);
-        given(user.getId()).willReturn(7L);
-        given(window.tryAcquire(any(), any(), any(), anyInt())).willReturn(true);
+        org.mockito.Mockito.lenient()
+                .when(window.tryAcquire(any(), any(), any(), anyInt()))
+                .thenReturn(true);
     }
 
     @ParameterizedTest
@@ -51,12 +52,13 @@ class GoogleUsagePolicyTest {
                 assertThrows(BusinessException.class, () -> policy.beforeCreate(user, resource, () -> limit));
 
         assertEquals(ErrorCode.RESOURCE_LIMIT, error.getErrorCode());
+        verify(metrics).usageLimited("GOOGLE", "resource");
     }
 
     @Test
-    @DisplayName("Google 사용자의 변경은 사용자별 24시간 창에서 1,000회까지 센다")
+    @DisplayName("Google 사용자의 변경은 행 잠금 전 사전 검사에서 사용자별 24시간 창 1,000회로 센다")
     void countsMutationInDailyWindowPerUser() {
-        policy.beforeMutation(user);
+        policy.beforeLock(7L);
 
         verify(window).tryAcquire(eq("usage:mutation:7"), eq(NOW), eq(Duration.ofHours(24)), eq(1000));
     }
@@ -66,17 +68,19 @@ class GoogleUsagePolicyTest {
     void rejectsMutationWhenWindowIsFull() {
         given(window.tryAcquire(any(), any(), any(), anyInt())).willReturn(false);
 
-        BusinessException error = assertThrows(BusinessException.class, () -> policy.beforeMutation(user));
+        BusinessException error = assertThrows(BusinessException.class, () -> policy.beforeLock(7L));
 
         assertEquals(ErrorCode.MUTATION_LIMIT, error.getErrorCode());
+        verify(metrics).usageLimited("GOOGLE", "mutation");
     }
 
     @Test
-    @DisplayName("Google 사용자의 생성도 변경 횟수 창에 들어간다")
-    void countsCreateAsMutation() {
+    @DisplayName("행 잠금 뒤의 생성·변경 검사는 Redis를 부르지 않는다")
+    void checksAfterLockDoNotCallRedis() {
         policy.beforeCreate(user, UsageResource.TASK, () -> 0L);
+        policy.beforeMutation(user);
 
-        verify(window).tryAcquire(eq("usage:mutation:7"), eq(NOW), eq(Duration.ofHours(24)), eq(1000));
+        org.mockito.Mockito.verifyNoInteractions(window);
     }
 
     @Test
@@ -84,7 +88,7 @@ class GoogleUsagePolicyTest {
     void allowsMutationWhenRedisIsUnavailable() {
         given(window.tryAcquire(any(), any(), any(), anyInt())).willThrow(new RedisConnectionFailureException("down"));
 
-        policy.beforeMutation(user);
+        policy.beforeLock(7L);
 
         verify(metrics).rateLimiterUnavailable("google_mutation");
     }

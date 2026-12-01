@@ -85,6 +85,18 @@ class LlmUserQuotaRedisTest {
     }
 
     @Test
+    @DisplayName("시계가 뒤로 갔다 돌아와도 같은 시간을 두 번 보충하지 않는다")
+    void clockGoingBackwardsDoesNotRefillTwice() {
+        for (int i = 0; i < 19; i++) {
+            quota.tryConsume(7L, 1, T0);
+        }
+        assertThat(quota.tryConsume(7L, 1, T0.minusSeconds(30))).isTrue();
+
+        assertThat(quota.tryConsume(7L, 1, T0.plusSeconds(15))).isTrue();
+        assertThat(quota.tryConsume(7L, 1, T0.plusSeconds(15))).isFalse();
+    }
+
+    @Test
     @DisplayName("사용자마다 버킷이 따로 있다")
     void bucketsAreSeparatedPerUser() {
         for (int i = 0; i < 20; i++) {

@@ -19,6 +19,11 @@ class LlmClientTest {
     void goesThroughCallGate() {
         RecordingProvider ollama = new RecordingProvider("ollama");
         LlmUserQuota quota = org.mockito.Mockito.mock(LlmUserQuota.class);
+        org.mockito.BDDMockito.given(quota.tryConsume(
+                        org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.anyInt(),
+                        org.mockito.ArgumentMatchers.any()))
+                .willReturn(false);
         LlmLimitProperties limits = LlmLimitProperties.defaults();
         LlmClient client = new LlmClient(
                 List.of(ollama),

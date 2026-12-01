@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 
 import com.taskflow.common.ErrorCode;
 import com.taskflow.common.exception.BusinessException;
+import com.taskflow.observability.TaskFlowMetrics;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -16,7 +17,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 class DemoUsagePolicyTest {
 
-    private final DemoUsagePolicy policy = new DemoUsagePolicy();
+    private final TaskFlowMetrics metrics = mock(TaskFlowMetrics.class);
+    private final DemoUsagePolicy policy = new DemoUsagePolicy(metrics);
 
     @ParameterizedTest
     @CsvSource({"PROJECT, 10", "TASK, 100"})
@@ -29,6 +31,7 @@ class DemoUsagePolicyTest {
 
         assertEquals(ErrorCode.RESOURCE_LIMIT, error.getErrorCode());
         verify(user, never()).incrementDemoMutationCount();
+        verify(metrics).usageLimited("DEMO", "resource");
     }
 
     @Test
@@ -50,6 +53,7 @@ class DemoUsagePolicyTest {
 
         assertEquals(ErrorCode.MUTATION_LIMIT, error.getErrorCode());
         verify(user, never()).incrementDemoMutationCount();
+        verify(metrics).usageLimited("DEMO", "mutation");
     }
 
     private User demoUser(int mutationCount) {

@@ -5,6 +5,8 @@ import com.taskflow.common.exception.UnauthorizedException;
 import com.taskflow.identity.security.SecurityContextHelper;
 import com.taskflow.observability.TaskFlowMetrics;
 import java.time.Clock;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
 
@@ -33,17 +35,17 @@ public class LlmCallGate {
     }
 
     public <T> T call(LlmFeature feature, Supplier<T> call) {
-        consumeUserQuota(feature);
-        try (LlmConcurrencyLimiter.Permit permit = acquirePermit(feature)) {
-            return call.get();
-        }
-    }
-
-    private LlmConcurrencyLimiter.Permit acquirePermit(LlmFeature feature) {
+        AtomicBoolean entered = new AtomicBoolean();
         try {
-            return limiter.acquire(feature);
+            return limiter.run(feature, () -> {
+                entered.set(true);
+                consumeUserQuota(feature);
+                return call.get();
+            });
         } catch (LlmCallException e) {
-            metrics.llmLimited("busy");
+            if (!entered.get() && e.getErrorCode() == ErrorCode.LLM_BUSY) {
+                metrics.llmLimited("busy", featureTag(feature));
+            }
             throw e;
         }
     }
@@ -54,9 +56,13 @@ public class LlmCallGate {
             return;
         }
         if (!quota.tryConsume(userId, properties.costOf(feature), clock.instant())) {
-            metrics.llmLimited("user_limit");
+            metrics.llmLimited("user_limit", featureTag(feature));
             throw new LlmCallException(ErrorCode.LLM_USER_LIMIT, "LLM user quota exhausted", TOO_MANY_REQUESTS, 0);
         }
+    }
+
+    private static String featureTag(LlmFeature feature) {
+        return feature.name().toLowerCase(Locale.ROOT);
     }
 
     private static Long currentUserId() {

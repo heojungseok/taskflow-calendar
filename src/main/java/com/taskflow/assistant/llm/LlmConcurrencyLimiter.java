@@ -4,7 +4,7 @@ import com.taskflow.common.ErrorCode;
 import java.time.Duration;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -20,37 +20,26 @@ public class LlmConcurrencyLimiter {
         this.semaphore = new Semaphore(properties.concurrency(), true);
     }
 
-    public Permit acquire(LlmFeature feature) {
+    public <T> T run(LlmFeature feature, Supplier<T> call) {
+        acquire(feature);
+        try {
+            return call.get();
+        } finally {
+            semaphore.release();
+        }
+    }
+
+    private void acquire(LlmFeature feature) {
         Duration wait = properties.waitFor(feature);
         long startedAt = System.nanoTime();
         try {
             if (semaphore.tryAcquire(wait.toMillis(), TimeUnit.MILLISECONDS)) {
-                return new Permit(semaphore);
+                return;
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        throw busy((System.nanoTime() - startedAt) / 1_000_000);
-    }
-
-    private static LlmCallException busy(long waitedMs) {
-        return new LlmCallException(ErrorCode.LLM_BUSY, "LLM concurrency limit reached", SERVICE_UNAVAILABLE, waitedMs);
-    }
-
-    public static final class Permit implements AutoCloseable {
-
-        private final Semaphore semaphore;
-        private final AtomicBoolean released = new AtomicBoolean();
-
-        private Permit(Semaphore semaphore) {
-            this.semaphore = semaphore;
-        }
-
-        @Override
-        public void close() {
-            if (released.compareAndSet(false, true)) {
-                semaphore.release();
-            }
-        }
+        long waitedMs = (System.nanoTime() - startedAt) / 1_000_000;
+        throw new LlmCallException(ErrorCode.LLM_BUSY, "LLM concurrency limit reached", SERVICE_UNAVAILABLE, waitedMs);
     }
 }

@@ -18,22 +18,41 @@ public class UsageLimiter {
     public UsageLimiter(UserRepository userRepository, List<UsagePolicy> policies) {
         this.userRepository = userRepository;
         for (UsagePolicy policy : policies) {
-            this.policies.put(policy.provider(), policy);
+            if (this.policies.put(policy.provider(), policy) != null) {
+                throw new IllegalStateException("Duplicate usage policy for provider " + policy.provider());
+            }
         }
     }
 
     public Provider beforeCreate(Long userId, UsageResource resource, LongSupplier ownedCount) {
+        Provider provider = preCheck(userId);
         User user = lock(userId);
-        policies.get(user.getProvider()).beforeCreate(user, resource, ownedCount);
-        return user.getProvider();
+        policyOf(provider).beforeCreate(user, resource, ownedCount);
+        return provider;
     }
 
     public void beforeMutation(Long userId) {
+        Provider provider = preCheck(userId);
         User user = lock(userId);
-        policies.get(user.getProvider()).beforeMutation(user);
+        policyOf(provider).beforeMutation(user);
+    }
+
+    private Provider preCheck(Long userId) {
+        Provider provider =
+                userRepository.findProviderById(userId).orElseThrow(() -> new UserNotFoundException(userId));
+        policyOf(provider).beforeLock(userId);
+        return provider;
     }
 
     private User lock(Long userId) {
         return userRepository.findByIdForUpdate(userId).orElseThrow(() -> new UserNotFoundException(userId));
+    }
+
+    private UsagePolicy policyOf(Provider provider) {
+        UsagePolicy policy = policies.get(provider);
+        if (policy == null) {
+            throw new IllegalStateException("No usage policy for provider " + provider);
+        }
+        return policy;
     }
 }

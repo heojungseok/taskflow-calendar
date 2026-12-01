@@ -1,5 +1,6 @@
 package com.taskflow.observability;
 
+import com.taskflow.common.ErrorCode;
 import com.taskflow.common.exception.BusinessException;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
@@ -73,6 +74,16 @@ public class TaskFlowMetrics {
         registry.counter("taskflow_llm_limited_total", "reason", reason).increment();
     }
 
+    public void usageLimited(String provider, String kind) {
+        registry.counter("taskflow_usage_limited_total", "provider", provider, "kind", kind)
+                .increment();
+    }
+
+    public void llmLimited(String reason, String feature) {
+        registry.counter("taskflow_llm_limited_total", "reason", reason, "feature", feature)
+                .increment();
+    }
+
     public void rateLimiterUnavailable(String limiter) {
         registry.counter("taskflow_rate_limiter_unavailable_total", "limiter", limiter)
                 .increment();
@@ -99,10 +110,12 @@ public class TaskFlowMetrics {
         long startedAt = System.nanoTime();
         String outcome = "success";
         String errorCode = "none";
+        boolean limited = false;
         try {
             return call.get();
         } catch (BusinessException e) {
-            outcome = "failure";
+            limited = e.getErrorCode() == ErrorCode.LLM_USER_LIMIT || e.getErrorCode() == ErrorCode.LLM_BUSY;
+            outcome = limited ? "limited" : "failure";
             errorCode = e.getErrorCode().getCode();
             throw e;
         } catch (RuntimeException e) {
@@ -121,8 +134,10 @@ public class TaskFlowMetrics {
                             "error_code",
                             errorCode)
                     .increment();
-            registry.timer("taskflow_llm_calls", "feature", feature, "provider", provider)
-                    .record(System.nanoTime() - startedAt, TimeUnit.NANOSECONDS);
+            if (!limited) {
+                registry.timer("taskflow_llm_calls", "feature", feature, "provider", provider)
+                        .record(System.nanoTime() - startedAt, TimeUnit.NANOSECONDS);
+            }
         }
     }
 

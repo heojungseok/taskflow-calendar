@@ -60,9 +60,44 @@ class UsageLimiterTest {
         verify(googlePolicy, never()).beforeMutation(any());
     }
 
+    @Test
+    @DisplayName("Redis를 쓰는 사전 검사는 사용자 행을 잠그기 전에 한다")
+    void runsPolicyPreCheckBeforeLockingUser() {
+        User user = userOf(Provider.GOOGLE);
+
+        limiter.beforeMutation(1L);
+
+        InOrder order = inOrder(googlePolicy, userRepository);
+        order.verify(googlePolicy).beforeLock(1L);
+        order.verify(userRepository).findByIdForUpdate(1L);
+        order.verify(googlePolicy).beforeMutation(user);
+    }
+
+    @Test
+    @DisplayName("provider에 맞는 정책이 없으면 NPE 대신 이유를 밝힌 예외로 끝난다")
+    void missingPolicyFailsWithClearError() {
+        userOf(Provider.LOCAL);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> limiter.beforeMutation(1L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("LOCAL");
+    }
+
+    @Test
+    @DisplayName("같은 provider의 정책이 둘이면 시작할 때 실패한다")
+    void duplicateProviderPolicyFailsAtStartup() {
+        UsagePolicy another = mock(UsagePolicy.class);
+        given(another.provider()).willReturn(Provider.DEMO);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> new UsageLimiter(userRepository, List.of(demoPolicy, another)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
     private User userOf(Provider provider) {
         User user = mock(User.class);
         given(user.getProvider()).willReturn(provider);
+        given(userRepository.findProviderById(1L)).willReturn(Optional.of(provider));
         given(userRepository.findByIdForUpdate(1L)).willReturn(Optional.of(user));
         return user;
     }

@@ -33,7 +33,7 @@ public class LlmUserQuota {
             if tokens < cost then
               return 0
             end
-            redis.call('HSET', KEYS[1], 'tokens', string.format('%.17g', tokens - cost), 'ts', ARGV[4])
+            redis.call('HSET', KEYS[1], 'tokens', string.format('%.17g', tokens - cost), 'ts', string.format('%d', math.max(ts, now)))
             redis.call('PEXPIRE', KEYS[1], ttl)
             return 1
             """, Long.class);

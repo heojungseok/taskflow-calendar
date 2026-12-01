@@ -65,19 +65,23 @@ class LlmCallGateTest {
                     assertThat(e.getStatusCode()).isEqualTo(429);
                 });
         assertThat(calls).hasValue(0);
-        verify(metrics).llmLimited("user_limit");
+        verify(metrics).llmLimited("user_limit", "weekly_summary");
     }
 
     @Test
-    @DisplayName("동시성 자리를 못 받아 LLM_BUSY로 끝나면 거절 지표를 남긴다")
+    @DisplayName("동시성 자리를 못 받아 LLM_BUSY로 끝나면 사용자 토큰을 쓰지 않고 거절 지표를 남긴다")
     void recordsBusyRejection() {
+        signIn(7L);
+        given(quota.tryConsume(7L, 1, NOW)).willReturn(true);
+
         assertThatThrownBy(() ->
                         gate.call(LlmFeature.RECOMMENDATION, () -> gate.call(LlmFeature.RECOMMENDATION, () -> "inner")))
                 .isInstanceOfSatisfying(
                         LlmCallException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.LLM_BUSY));
 
-        verify(metrics).llmLimited("busy");
+        verify(metrics).llmLimited("busy", "recommendation");
+        verify(quota, org.mockito.Mockito.times(1)).tryConsume(7L, 1, NOW);
     }
 
     @Test

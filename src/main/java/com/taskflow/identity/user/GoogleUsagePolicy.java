@@ -33,20 +33,12 @@ public class GoogleUsagePolicy implements UsagePolicy {
     }
 
     @Override
-    public void beforeCreate(User user, UsageResource resource, LongSupplier ownedCount) {
-        int limit = resource == UsageResource.PROJECT ? PROJECT_LIMIT : TASK_LIMIT;
-        if (ownedCount.getAsLong() >= limit) {
-            throw new BusinessException(ErrorCode.RESOURCE_LIMIT);
-        }
-        beforeMutation(user);
-    }
-
-    @Override
-    public void beforeMutation(User user) {
+    public void beforeLock(Long userId) {
         try {
-            boolean acquired = window.tryAcquire(
-                    MUTATION_KEY_PREFIX + user.getId(), clock.instant(), MUTATION_WINDOW, MUTATION_LIMIT);
+            boolean acquired =
+                    window.tryAcquire(MUTATION_KEY_PREFIX + userId, clock.instant(), MUTATION_WINDOW, MUTATION_LIMIT);
             if (!acquired) {
+                metrics.usageLimited("GOOGLE", "mutation");
                 throw new BusinessException(ErrorCode.MUTATION_LIMIT);
             }
         } catch (DataAccessException e) {
@@ -56,4 +48,16 @@ public class GoogleUsagePolicy implements UsagePolicy {
                     e.getClass().getSimpleName());
         }
     }
+
+    @Override
+    public void beforeCreate(User user, UsageResource resource, LongSupplier ownedCount) {
+        int limit = resource == UsageResource.PROJECT ? PROJECT_LIMIT : TASK_LIMIT;
+        if (ownedCount.getAsLong() >= limit) {
+            metrics.usageLimited("GOOGLE", "resource");
+            throw new BusinessException(ErrorCode.RESOURCE_LIMIT);
+        }
+    }
+
+    @Override
+    public void beforeMutation(User user) {}
 }

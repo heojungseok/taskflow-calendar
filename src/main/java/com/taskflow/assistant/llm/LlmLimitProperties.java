@@ -1,35 +1,28 @@
 package com.taskflow.assistant.llm;
 
+import jakarta.validation.constraints.Positive;
 import java.time.Duration;
 import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+import org.springframework.validation.annotation.Validated;
 
+@Validated
 @ConfigurationProperties("llm.limits")
 public record LlmLimitProperties(
-        int userBucketCapacity,
-        double userRefillPerMinute,
+        @DefaultValue("20") @Positive int userBucketCapacity,
+        @DefaultValue("4") @Positive double userRefillPerMinute,
         Map<LlmFeature, Integer> cost,
-        int concurrency,
-        Duration searchIntentWait,
-        Duration defaultWait) {
-
-    private static final int DEFAULT_CAPACITY = 20;
-    private static final double DEFAULT_REFILL_PER_MINUTE = 4;
-    private static final int DEFAULT_CONCURRENCY = 4;
-    private static final Duration DEFAULT_SEARCH_INTENT_WAIT = Duration.ofSeconds(3);
-    private static final Duration DEFAULT_WAIT = Duration.ofSeconds(10);
+        @DefaultValue("4") @Positive int concurrency,
+        @DefaultValue("3s") Duration searchIntentWait,
+        @DefaultValue("10s") Duration defaultWait) {
 
     public LlmLimitProperties {
-        userBucketCapacity = userBucketCapacity == 0 ? DEFAULT_CAPACITY : userBucketCapacity;
-        userRefillPerMinute = userRefillPerMinute == 0 ? DEFAULT_REFILL_PER_MINUTE : userRefillPerMinute;
         cost = cost == null ? Map.of() : Map.copyOf(cost);
-        concurrency = concurrency == 0 ? DEFAULT_CONCURRENCY : concurrency;
-        searchIntentWait = searchIntentWait == null ? DEFAULT_SEARCH_INTENT_WAIT : searchIntentWait;
-        defaultWait = defaultWait == null ? DEFAULT_WAIT : defaultWait;
     }
 
     public static LlmLimitProperties defaults() {
-        return new LlmLimitProperties(0, 0, null, 0, null, null);
+        return new LlmLimitProperties(20, 4, Map.of(), 4, Duration.ofSeconds(3), Duration.ofSeconds(10));
     }
 
     public int costOf(LlmFeature feature) {

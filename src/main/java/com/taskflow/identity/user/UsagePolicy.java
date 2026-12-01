@@ -6,6 +6,8 @@ public interface UsagePolicy {
 
     Provider provider();
 
+    void beforeLock(Long userId);
+
     void beforeCreate(User user, UsageResource resource, LongSupplier ownedCount);
 
     void beforeMutation(User user);
