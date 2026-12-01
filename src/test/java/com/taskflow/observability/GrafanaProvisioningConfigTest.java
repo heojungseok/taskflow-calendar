@@ -216,7 +216,7 @@ class GrafanaProvisioningConfigTest {
         String security = Files.readString(Path.of("deploy/grafana/provisioning/alerting/security.yml"));
         String policies = Files.readString(Path.of("deploy/grafana/provisioning/alerting/taskflow.yml"));
 
-        // 정석님이 정한 알림 5개와 한국어 [보안] 메시지, 종료 메시지 없음, 배포 검증 요청 제외(2026-10-27)
+        // 정석님이 정한 알림 5개와 한국어 [보안] 메시지, 종료 메시지 없음(2026-10-27)
         assertThat(security.lines()
                         .filter(line -> line.startsWith("      - uid: taskflow-sec-"))
                         .count())
@@ -225,7 +225,10 @@ class GrafanaProvisioningConfigTest {
                 .contains("disableResolveMessage: true", "[보안][WARNING] TaskFlow", "service: security")
                 .contains("summary: 경로 훑기 의심", "summary: 인증 실패 반복", "summary: 요청 수 제한 동작")
                 .contains("summary: ID 대입 의심", "summary: OAuth 로그인 실패")
-                .contains("ua != \"taskflow-boundary-check\"", "{{ $externalURL }}d/taskflow/taskflow");
+                .contains("{{ $externalURL }}d/taskflow/taskflow")
+                .doesNotContain("taskflow-boundary-check");
+        assertThat(Files.readString(Path.of("deploy/grafana/dashboards/taskflow.json")))
+                .doesNotContain("taskflow-boundary-check");
         assertThat(policies)
                 .contains("receiver: Discord security", "[service, =, security]", "group_by: [alertname, ip]");
         assertThat(security).contains("status = \"429\" | upstream = \"\"");

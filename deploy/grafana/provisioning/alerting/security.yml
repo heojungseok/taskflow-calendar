@@ -36,7 +36,6 @@ templates:
       {{ end }}
 
 # 기준 값은 2026-10-27 정석님이 정한 초안 값이다. 알림을 켠 날부터 14일 뒤 실제 건수를 보고 다시 정한다.
-# 배포 검증 스크립트(User-Agent taskflow-boundary-check) 요청은 알림 조건에서 뺀다.
 # backend 쿼리는 줄 맨 앞의 로그 수준과 로거 이름까지 고정한다. 다른 로그의 예외 메시지에 같은 문구를 넣어 알림을 일으키지 못하게 하기 위해서다.
 groups:
   - orgId: 1
@@ -66,7 +65,7 @@ groups:
           - refId: A
             datasourceUid: loki
             relativeTimeRange: {from: 600, to: 0}
-            model: {refId: A, queryType: instant, expr: 'count by (ip) (sum by (ip, path) (count_over_time({service="nginx"} | json | __error__="" | ua != "taskflow-boundary-check" | path =~ `(?i)^/(actuator|api/admin|api/test)(/.*)?$|.*(\.env|\.git/|\.php|wp-|phpmyadmin|cgi-bin|\.\./).*` [10m])))'}
+            model: {refId: A, queryType: instant, expr: 'count by (ip) (sum by (ip, path) (count_over_time({service="nginx"} | json | __error__="" | path =~ `(?i)^/(actuator|api/admin|api/test)(/.*)?$|.*(\.env|\.git/|\.php|wp-|phpmyadmin|cgi-bin|\.\./).*` [10m])))'}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, type: reduce, expression: A, reducer: last}
@@ -96,7 +95,7 @@ groups:
           - refId: A
             datasourceUid: loki
             relativeTimeRange: {from: 600, to: 0}
-            model: {refId: A, queryType: instant, expr: 'sum by (ip) (count_over_time({service="nginx"} | json | __error__="" | ua != "taskflow-boundary-check" | status =~ "401|403" [10m]))'}
+            model: {refId: A, queryType: instant, expr: 'sum by (ip) (count_over_time({service="nginx"} | json | __error__="" | status =~ "401|403" [10m]))'}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, type: reduce, expression: A, reducer: last}

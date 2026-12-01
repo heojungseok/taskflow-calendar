@@ -29,9 +29,9 @@ run_check 404
 
 grep -F -- '--request POST https://example.invalid/api/test/calendar/create' "$tmp_dir/curl-404.log" >/dev/null
 
-# 모든 검증 요청이 보안 알림 제외용 User-Agent를 붙이는지 확인한다.
-if grep -v -F -- '--user-agent taskflow-boundary-check' "$tmp_dir/curl-404.log" | grep . >/dev/null; then
-  echo "Boundary check request without taskflow-boundary-check User-Agent" >&2
+# 차단 경로 요청이 보안 알림 「경로 훑기 의심」 기준(IP당 10분 4건 초과)을 넘지 않는지 확인한다.
+if [ "$(grep -c -v -E '/healthz|/api/auth/session' "$tmp_dir/curl-404.log")" -gt 4 ]; then
+  echo "Boundary check probes would trigger the path probe security alert" >&2
   exit 1
 fi
 
