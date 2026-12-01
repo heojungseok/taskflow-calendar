@@ -1,11 +1,16 @@
 use std::fs;
-use std::io;
+use std::io::{self, Write};
+
+use tempfile::NamedTempFile;
 
 use contract::{ActionResult, Outcome, RequestId, Trigger};
 
-use crate::{Clock, Command, CommandRunner, Setup, acquire_lock, journal, store};
+use crate::{Clock, Command, CommandRunner, Paths, acquire_lock, journal, store};
 
+mod config;
 mod started_at;
+
+pub use config::LivenessConfig;
 
 const FAILURES_BEFORE_RESTART: u32 = 3;
 const START_GRACE_SECS: u64 = 30;
@@ -17,6 +22,8 @@ pub trait Container {
     fn inspect(&self) -> Result<String, String>;
     fn liveness_ok(&self) -> bool;
 }
+
+pub(crate) struct AutoRestart(());
 
 #[derive(Default)]
 pub struct Liveness {
@@ -50,7 +57,7 @@ impl Liveness {
 
     pub fn tick(
         &mut self,
-        setup: &Setup,
+        paths: &Paths,
         container: &impl Container,
         runner: &impl CommandRunner,
         clock: &impl Clock,
@@ -73,30 +80,30 @@ impl Liveness {
         if self.failures < FAILURES_BEFORE_RESTART || self.halted {
             return Ok(None);
         }
-        self.restart(setup, runner, clock)
+        self.restart(paths, runner, clock)
     }
 
     fn restart(
         &mut self,
-        setup: &Setup,
+        paths: &Paths,
         runner: &impl CommandRunner,
         clock: &impl Clock,
     ) -> io::Result<Option<ActionResult>> {
-        let _lock = acquire_lock(setup)?;
+        let _lock = acquire_lock(paths)?;
         let now = clock.now_unix();
-        if journal::restart_allowed(&setup.deploy_journal).is_err() {
+        if journal::restart_allowed(&paths.deploy_journal).is_err() {
             return Ok(None);
         }
-        let recent = recent_restarts(setup, now)?;
+        let Some(recent) = recent_restarts(paths, now)? else {
+            self.halted = true;
+            return stop(paths, now, "liveness restart history unreadable");
+        };
         if recent.len() >= MAX_RESTARTS_IN_WINDOW {
             self.halted = true;
-            let reason = "auto restart stopped after 3 restarts in 30 minutes";
-            return publish(
-                setup,
+            return stop(
+                paths,
                 now,
-                Outcome::Rejected {
-                    reason: reason.to_owned(),
-                },
+                "auto restart stopped after 3 restarts in 30 minutes",
             );
         }
         if let Some(last) = recent.last() {
@@ -105,42 +112,65 @@ impl Liveness {
                 return Ok(None);
             }
         }
-        record_restart(setup, now)?;
+        record_restart(paths, recent, now)?;
         self.failures = 0;
-        let outcome = match runner.run(&Command::RestartBackend) {
+        let command = Command::restart_unattended(&AutoRestart(()));
+        let outcome = match runner.run(&command) {
             Ok(_) => Outcome::Executed {},
             Err(reason) => Outcome::Failed { reason },
         };
-        publish(setup, clock.now_unix(), outcome)
+        publish(paths, clock.now_unix(), outcome)
     }
 }
 
-fn publish(setup: &Setup, now: u64, outcome: Outcome) -> io::Result<Option<ActionResult>> {
+fn stop(paths: &Paths, now: u64, reason: &str) -> io::Result<Option<ActionResult>> {
+    publish(
+        paths,
+        now,
+        Outcome::Rejected {
+            reason: reason.to_owned(),
+        },
+    )
+}
+
+fn publish(paths: &Paths, now: u64, outcome: Outcome) -> io::Result<Option<ActionResult>> {
     let id = RequestId::try_from(format!("liveness-{now}"))
         .map_err(|_| io::Error::other("invalid liveness request id"))?;
     let result = ActionResult::new(id, outcome, now).with_trigger(Trigger::Liveness);
-    store::publish(setup, &result)?;
+    store::publish(paths, &result)?;
     Ok(Some(result))
 }
 
-fn recent_restarts(setup: &Setup, now: u64) -> io::Result<Vec<u64>> {
-    let body = match fs::read_to_string(&setup.liveness_restarts_file) {
+fn recent_restarts(paths: &Paths, now: u64) -> io::Result<Option<Vec<u64>>> {
+    let body = match fs::read_to_string(&paths.liveness_restarts_file) {
         Ok(body) => body,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Some(Vec::new())),
         Err(error) => return Err(error),
     };
-    let mut times: Vec<u64> = body
-        .lines()
-        .filter_map(|line| line.parse().ok())
-        .filter(|at| now.saturating_sub(*at) < WINDOW_SECS)
-        .collect();
+    let mut times = Vec::new();
+    for line in body.lines() {
+        let Ok(at) = line.parse::<u64>() else {
+            return Ok(None);
+        };
+        if at <= now && now - at < WINDOW_SECS {
+            times.push(at);
+        }
+    }
     times.sort_unstable();
-    Ok(times)
+    Ok(Some(times))
 }
 
-fn record_restart(setup: &Setup, now: u64) -> io::Result<()> {
-    let mut times = recent_restarts(setup, now)?;
+fn record_restart(paths: &Paths, mut times: Vec<u64>, now: u64) -> io::Result<()> {
     times.push(now);
     let body: String = times.iter().map(|at| format!("{at}\n")).collect();
-    fs::write(&setup.liveness_restarts_file, body)
+    let dir = paths
+        .liveness_restarts_file
+        .parent()
+        .ok_or_else(|| io::Error::other("restart history has no parent"))?;
+    fs::create_dir_all(dir)?;
+    let mut temp = NamedTempFile::new_in(dir)?;
+    temp.write_all(body.as_bytes())?;
+    temp.persist(&paths.liveness_restarts_file)
+        .map_err(|error| error.error)?;
+    Ok(())
 }

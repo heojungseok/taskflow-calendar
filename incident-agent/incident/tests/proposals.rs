@@ -183,3 +183,60 @@ fn rollback_is_proposed_only_once_per_incident() {
     assert!(rollback_target(&first).is_some());
     assert_eq!(rollback_target(&second), None);
 }
+
+fn liveness_result(outcome: contract::Outcome, at: u64) -> Event {
+    Event::ExecutionResult(
+        contract::ActionResult::new(
+            contract::RequestId::try_from(format!("liveness-{at}")).unwrap(),
+            outcome,
+            at,
+        )
+        .with_trigger(contract::Trigger::Liveness),
+    )
+}
+
+#[test]
+fn a_liveness_restart_closes_the_open_restart_proposal_so_it_cannot_restart_twice() {
+    let mut incidents = incidents();
+    let incident = open_backend(&mut incidents, true, None);
+    let tick = incidents.handle(Event::Tick, T0 + 960).unwrap();
+    let (_, action, issued) = proposals(&tick).remove(0);
+
+    incidents
+        .handle(
+            liveness_result(contract::Outcome::Executed {}, T0 + 1_000),
+            T0 + 1_000,
+        )
+        .unwrap();
+    let approved = incidents
+        .handle(approval(incident, action, OWNER, CODE, issued), T0 + 1_010)
+        .unwrap();
+
+    assert!(written(&approved).is_empty());
+}
+
+#[test]
+fn a_failed_or_stopped_liveness_restart_leaves_the_restart_proposal_open() {
+    for outcome in [
+        contract::Outcome::Failed {
+            reason: "docker".to_owned(),
+        },
+        contract::Outcome::Rejected {
+            reason: "stopped".to_owned(),
+        },
+    ] {
+        let mut incidents = incidents();
+        let incident = open_backend(&mut incidents, true, None);
+        let tick = incidents.handle(Event::Tick, T0 + 960).unwrap();
+        let (_, action, issued) = proposals(&tick).remove(0);
+
+        incidents
+            .handle(liveness_result(outcome, T0 + 1_000), T0 + 1_000)
+            .unwrap();
+        let approved = incidents
+            .handle(approval(incident, action, OWNER, CODE, issued), T0 + 1_010)
+            .unwrap();
+
+        assert_eq!(written(&approved).len(), 1);
+    }
+}

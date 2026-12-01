@@ -49,6 +49,12 @@ pub(crate) fn execution_result(
     if result.trigger() == Some(Trigger::Liveness) {
         let text = outcome_text(result.outcome());
         record(conn, now, "auto_restart", &text)?;
+        if matches!(result.outcome(), Outcome::Executed {}) {
+            let closed = proposal_store::close_open_restarts(conn, &text)?;
+            for incident in closed {
+                incident_store::mark_restart_executed(conn, incident, result.finished_at_unix())?;
+            }
+        }
         return Ok(vec![Command::Post(Notice::AutoRestart {
             outcome: result.outcome().clone(),
         })]);

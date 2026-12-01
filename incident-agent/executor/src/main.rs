@@ -8,7 +8,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 mod process;
 
 use contract::{Outcome, RevertPr};
-use executor::{Clock, Command, CommandRunner, Container, Liveness, Setup, execute};
+use executor::{
+    Clock, Command, CommandRunner, Container, Liveness, LivenessConfig, Setup, execute,
+};
 
 const TOTP_SECRET_KEY: &str = "EXECUTOR_TOTP_SECRET";
 const MAX_REQUESTS_PER_RUN: usize = 10;
@@ -16,7 +18,6 @@ const RESTART_TIMEOUT: Duration = Duration::from_secs(120);
 const ROLLBACK_TIMEOUT: Duration = Duration::from_secs(900);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const PROBE_INTERVAL: Duration = Duration::from_secs(10);
-const DEFAULT_BACKEND_CONTAINER: &str = "taskflow-public-backend-1";
 const LIVENESS_URL: &str = "http://127.0.0.1:9091/actuator/health/liveness";
 
 struct SystemClock;
@@ -31,7 +32,7 @@ impl Clock for SystemClock {
 
 struct SystemCommandRunner {
     restart_program: PathBuf,
-    rollback_program: PathBuf,
+    rollback_program: Option<PathBuf>,
 }
 
 impl CommandRunner for SystemCommandRunner {
@@ -42,12 +43,18 @@ impl CommandRunner for SystemCommandRunner {
             }
             Command::RollbackBackend {
                 observed, target, ..
-            } => process::run_with_timeout(
-                &self.rollback_program,
-                &[observed.as_str(), target.as_str()],
-                ROLLBACK_TIMEOUT,
-            )
-            .map(|output| process::parse_revert_pr(&output)),
+            } => {
+                let program = self
+                    .rollback_program
+                    .as_ref()
+                    .ok_or_else(|| "rollback program is not configured".to_owned())?;
+                process::run_with_timeout(
+                    program,
+                    &[observed.as_str(), target.as_str()],
+                    ROLLBACK_TIMEOUT,
+                )
+                .map(|output| process::parse_revert_pr(&output))
+            }
         }
     }
 }
@@ -153,21 +160,24 @@ fn setup_and_runner() -> Result<(Setup, SystemCommandRunner), String> {
     )?;
     let runner = SystemCommandRunner {
         restart_program: PathBuf::from(required("EXECUTOR_RESTART_PROGRAM")?),
-        rollback_program: PathBuf::from(required("EXECUTOR_ROLLBACK_PROGRAM")?),
+        rollback_program: Some(PathBuf::from(required("EXECUTOR_ROLLBACK_PROGRAM")?)),
     };
     Ok((setup, runner))
 }
 
 fn watch_liveness() -> Result<bool, String> {
-    let (setup, runner) = setup_and_runner()?;
+    let config = LivenessConfig::from_lookup(|key| env::var(key).ok())?;
+    let runner = SystemCommandRunner {
+        restart_program: config.restart_program,
+        rollback_program: None,
+    };
     let container = DockerContainer {
-        docker: PathBuf::from(env::var("EXECUTOR_DOCKER_PROGRAM").unwrap_or("docker".to_owned())),
-        name: env::var("EXECUTOR_BACKEND_CONTAINER")
-            .unwrap_or_else(|_| DEFAULT_BACKEND_CONTAINER.to_owned()),
+        docker: config.docker_program,
+        name: config.backend_container,
     };
     let mut liveness = Liveness::new();
     loop {
-        match liveness.tick(&setup, &container, &runner, &SystemClock) {
+        match liveness.tick(&config.paths, &container, &runner, &SystemClock) {
             Ok(Some(result)) => println!(
                 "liveness {:?} {}",
                 result.request_id().as_str(),

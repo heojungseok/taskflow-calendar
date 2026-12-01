@@ -179,3 +179,16 @@ pub(crate) fn answer_request(conn: &Connection, request_id: &str, outcome: &str)
     )?;
     Ok(())
 }
+
+pub(crate) fn close_open_restarts(conn: &Connection, outcome: &str) -> Res<Vec<u64>> {
+    let mut statement = conn.prepare(
+        "UPDATE proposals SET state = 'closed', outcome = ?1 \
+         WHERE kind = 'restart' AND state = 'open' RETURNING incident",
+    )?;
+    let rows = statement.query_map([outcome], |row| col(row, 0))?;
+    let mut incidents = Vec::new();
+    for row in rows {
+        incidents.push(row?);
+    }
+    Ok(incidents)
+}
