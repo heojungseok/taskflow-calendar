@@ -1,4 +1,4 @@
-use contract::{ActionResult, DiscordUserId, Outcome};
+use contract::{ActionResult, DiscordUserId, Outcome, Trigger};
 use rusqlite::Connection;
 
 use crate::audit::{outcome_text, record};
@@ -46,6 +46,13 @@ pub(crate) fn execution_result(
     result: &ActionResult,
     now: u64,
 ) -> Res<Vec<Command>> {
+    if result.trigger() == Some(Trigger::Liveness) {
+        let text = outcome_text(result.outcome());
+        record(conn, now, "auto_restart", &text)?;
+        return Ok(vec![Command::Post(Notice::AutoRestart {
+            outcome: result.outcome().clone(),
+        })]);
+    }
     let request_id = result.request_id().as_str();
     let Some(request) = proposal_store::request(conn, request_id)? else {
         record(conn, now, "result_ignored", "unknown request id")?;

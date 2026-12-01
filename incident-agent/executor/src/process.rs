@@ -46,6 +46,23 @@ pub(crate) fn run_with_timeout(
     args: &[&str],
     timeout: Duration,
 ) -> Result<String, String> {
+    run_command(program, args, timeout, true)
+}
+
+pub(crate) fn run_quietly(
+    program: &Path,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<String, String> {
+    run_command(program, args, timeout, false)
+}
+
+fn run_command(
+    program: &Path,
+    args: &[&str],
+    timeout: Duration,
+    echo_output: bool,
+) -> Result<String, String> {
     let mut output = tempfile::tempfile().ok();
     let stdout = output
         .as_ref()
@@ -65,7 +82,9 @@ pub(crate) fn run_with_timeout(
             .map_err(|error| format!("could not wait for command: {}", error.kind()))?;
         if let Some(status) = waited {
             let tail = output.as_mut().map(read_tail).unwrap_or_default();
-            echo(&tail);
+            if echo_output {
+                echo(&tail);
+            }
             return if status.success() {
                 Ok(tail)
             } else {
@@ -79,7 +98,9 @@ pub(crate) fn run_with_timeout(
                 .args(["-KILL", "--", &group])
                 .status();
             let _ = child.wait();
-            echo(&output.as_mut().map(read_tail).unwrap_or_default());
+            if echo_output {
+                echo(&output.as_mut().map(read_tail).unwrap_or_default());
+            }
             return Err(format!("command timed out after {}s", timeout.as_secs()));
         }
         thread::sleep(POLL_INTERVAL);

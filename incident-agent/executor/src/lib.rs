@@ -8,11 +8,13 @@ use guard::Approved;
 
 mod guard;
 mod journal;
+mod liveness;
 mod memory;
 mod request;
 mod setup;
 mod store;
 
+pub use liveness::{Container, Liveness};
 pub use setup::Setup;
 
 pub trait CommandRunner {

@@ -127,6 +127,17 @@ fn outcome_text(outcome: &Outcome) -> String {
     }
 }
 
+fn auto_restart_text(outcome: &Outcome) -> String {
+    match outcome {
+        Outcome::Executed {} => "backend를 다시 시작했다".to_owned(),
+        Outcome::Failed { reason } => format!("재시작이 실패했다: {}", safe(reason)),
+        Outcome::Rejected { reason } => format!(
+            "자동 재시작을 멈췄다. 사람이 확인해야 한다: {}",
+            safe(reason)
+        ),
+    }
+}
+
 fn revert_pr_text(revert_pr: Option<&RevertPr>) -> String {
     match revert_pr {
         Some(RevertPr::Created { url }) => {
@@ -167,6 +178,10 @@ pub(crate) fn render(notice: &Notice, grafana_url: Option<&str>) -> Message {
             action_summary(action),
             outcome_text(outcome),
             revert_pr_text(revert_pr.as_ref())
+        )),
+        Notice::AutoRestart { outcome } => plain(format!(
+            "**liveness 실패로 자동 재시작** {}",
+            auto_restart_text(outcome)
         )),
     }
 }

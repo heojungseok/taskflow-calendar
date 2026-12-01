@@ -9,6 +9,7 @@ pub struct Setup {
     pub(crate) guard_file: PathBuf,
     pub(crate) used_dir: PathBuf,
     pub(crate) deploy_journal: PathBuf,
+    pub(crate) liveness_restarts_file: PathBuf,
     pub(crate) totp: Totp,
 }
 
@@ -31,6 +32,7 @@ impl Setup {
             guard_file: state_dir.join("totp-guard"),
             lock_file: state_dir.join("executor.lock"),
             rolled_back_file: state_dir.join("rolled-back"),
+            liveness_restarts_file: state_dir.join("liveness-restarts"),
             deploy_journal: deploy_state_dir.join("journal.tsv"),
             totp,
         })

@@ -126,6 +126,12 @@ pub enum RevertPr {
     NotCreated {},
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Trigger {
+    Liveness,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActionResult {
@@ -134,6 +140,8 @@ pub struct ActionResult {
     finished_at_unix: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     revert_pr: Option<RevertPr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    trigger: Option<Trigger>,
 }
 
 impl ActionResult {
@@ -143,7 +151,17 @@ impl ActionResult {
             outcome,
             finished_at_unix,
             revert_pr: None,
+            trigger: None,
         }
+    }
+
+    pub fn with_trigger(mut self, trigger: Trigger) -> Self {
+        self.trigger = Some(trigger);
+        self
+    }
+
+    pub fn trigger(&self) -> Option<Trigger> {
+        self.trigger
     }
 
     pub fn with_revert_pr(mut self, revert_pr: RevertPr) -> Self {
