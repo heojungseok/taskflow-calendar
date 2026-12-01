@@ -412,14 +412,7 @@ class LlmWeeklySummaryGeneratorTest {
     @DisplayName("LLM 호출이 실패하면 분류 결과를 요약 예외로 넘기고 실패 로그에 관측 metrics를 남긴다")
     void upstreamFailure_carriesClassificationAndLogsMetrics(CapturedOutput output) {
         provider.failWith(new LlmCallException(
-                ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE,
-                "Ollama is temporarily unavailable",
-                503,
-                700L,
-                null,
-                null,
-                null,
-                List.of()));
+                ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE, "Ollama is temporarily unavailable", 503, 700L));
 
         WeeklySummaryGenerationException exception = assertThrows(
                 WeeklySummaryGenerationException.class,
@@ -490,8 +483,7 @@ class LlmWeeklySummaryGeneratorTest {
     @Test
     @DisplayName("설정 오류는 같은 코드로 넘기고 대체 결과 대상에서 뺀다")
     void generate_configInvalidIsNotFallbackEligible() {
-        provider.failWith(new LlmCallException(
-                ErrorCode.LLM_CONFIG_INVALID, "Ollama configuration invalid", 0, 0, null, null, null, List.of()));
+        provider.failWith(new LlmCallException(ErrorCode.LLM_CONFIG_INVALID, "Ollama configuration invalid", 0, 0));
 
         WeeklySummaryGenerationException exception = assertThrows(
                 WeeklySummaryGenerationException.class,

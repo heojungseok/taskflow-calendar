@@ -7,9 +7,11 @@ import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import lombok.Getter;
+import org.hibernate.annotations.DynamicUpdate;
 
 @Entity
 @Table(name = "tasks")
+@DynamicUpdate
 @Getter
 public class Task extends BaseTimeEntity {
 
@@ -124,13 +126,6 @@ public class Task extends BaseTimeEntity {
     public void markAsDeleted() {
         this.deleted = true;
         this.deletedAt = LocalDateTime.now(ZoneOffset.UTC);
-    }
-
-    /**
-     * Calendar Event ID 설정
-     */
-    public void setCalendarEventId(String eventId) {
-        this.calendarEventId = eventId;
     }
 
     /**

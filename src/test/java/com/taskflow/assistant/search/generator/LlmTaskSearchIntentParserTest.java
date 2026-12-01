@@ -13,7 +13,6 @@ import com.taskflow.assistant.search.exception.TaskSearchGenerationException;
 import com.taskflow.common.ErrorCode;
 import com.taskflow.observability.TaskFlowMetrics;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
@@ -64,8 +63,7 @@ class LlmTaskSearchIntentParserTest {
     @Test
     @DisplayName("제공자 오류는 같은 ErrorCode로 넘긴다")
     void mapsProviderFailure() {
-        provider.failWith(new LlmCallException(
-                ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE, "unavailable", 503, 10, null, null, null, List.of()));
+        provider.failWith(new LlmCallException(ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE, "unavailable", 503, 10));
 
         assertThatThrownBy(() -> parser.parse("배포"))
                 .isInstanceOfSatisfying(

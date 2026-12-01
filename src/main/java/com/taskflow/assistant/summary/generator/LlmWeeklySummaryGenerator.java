@@ -113,7 +113,7 @@ public class LlmWeeklySummaryGenerator implements WeeklySummaryGenerator {
     private WeeklySummaryGenerationException upstreamFailure(
             Project project, LocalDate weekStart, LocalDate weekEnd, LlmCallException e, PromptMetrics metrics) {
         log.warn(
-                "LLM summary request failed. projectId={}, model={}, weekStart={}, weekEnd={}, cacheStatus=LIVE, statusCode={}, errorCode={}, latencyMs={}, temperature={}, topK={}, topP={}, requestBodyLength={}, promptInputFingerprint={}, syncedIncludedTasks={}, unsyncedIncludedTasks={}, syncedDescBriefChars={}, unsyncedDescBriefChars={}, classificationSource={}, retryAfter={}, upstreamStatus={}, upstreamReasonHints={}, message={}",
+                "LLM summary request failed. projectId={}, model={}, weekStart={}, weekEnd={}, cacheStatus=LIVE, statusCode={}, errorCode={}, latencyMs={}, temperature={}, topK={}, topP={}, requestBodyLength={}, promptInputFingerprint={}, syncedIncludedTasks={}, unsyncedIncludedTasks={}, syncedDescBriefChars={}, unsyncedDescBriefChars={}, message={}",
                 project.getId(),
                 llmClient.modelId(LlmFeature.WEEKLY_SUMMARY),
                 weekStart,
@@ -130,19 +130,8 @@ public class LlmWeeklySummaryGenerator implements WeeklySummaryGenerator {
                 metrics.getUnsyncedIncludedTaskCount(),
                 metrics.getSyncedDescBriefChars(),
                 metrics.getUnsyncedDescBriefChars(),
-                e.getClassificationSource() != null ? e.getClassificationSource() : "UNKNOWN",
-                e.getRetryAfter(),
-                e.getUpstreamStatus(),
-                e.getReasonHints(),
                 abbreviate(e.getMessage()));
-        return new WeeklySummaryGenerationException(
-                e.getErrorCode(),
-                e.getMessage(),
-                e.isTemporary(),
-                e.getClassificationSource(),
-                e.getRetryAfter(),
-                e.getUpstreamStatus(),
-                e.getReasonHints());
+        return new WeeklySummaryGenerationException(e.getErrorCode(), e.getMessage(), e.isTemporary());
     }
 
     private void logUsage(

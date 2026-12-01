@@ -1,6 +1,7 @@
 package com.taskflow.calendarsync.integration.googlecalendar;
 
 import com.taskflow.calendarsync.outbox.CalendarOutbox;
+import com.taskflow.calendarsync.outbox.CalendarOutboxService;
 import com.taskflow.calendarsync.outbox.OutboxOpType;
 import com.taskflow.common.exception.NonRetryableIntegrationException;
 import com.taskflow.common.exception.RetryableIntegrationException;
@@ -8,7 +9,9 @@ import com.taskflow.planning.task.Task;
 import com.taskflow.planning.task.TaskRepository;
 import com.taskflow.planning.task.TaskStatus;
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -19,7 +22,6 @@ import tools.jackson.databind.ObjectMapper;
  * Worker가 Outbox를 처리할 때 호출하는 Google Calendar 연동
  * - Source of Truth: Task의 최신 상태 기준
  * - 멱등성: eventId 기반 create/update 구분
- * - 예외 분류: Retryable(5xx) vs NonRetryable(4xx)
  */
 @Service
 @RequiredArgsConstructor
@@ -31,6 +33,7 @@ public class GoogleCalendarService {
     private final TaskRepository taskRepository;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
+    private final CalendarOutboxService calendarOutboxService;
 
     public void handle(CalendarOutbox outbox) throws RetryableIntegrationException, NonRetryableIntegrationException {
 
@@ -78,9 +81,12 @@ public class GoogleCalendarService {
         // Source of Truth: Task 최신 상태 조회
         Task task = taskRepository.findByIdAndDeletedFalse(taskId).orElse(null);
 
-        // Task 삭제되었거나 동기화 비활성화된 경우 → skip
-        if (task == null || !task.isCalendarSyncActive()) {
-            log.info("[GoogleCalendarService] Task {} - Skipped (deleted or sync disabled)", taskId);
+        if (task == null) {
+            log.info("[GoogleCalendarService] Task {} - Skipped (deleted)", taskId);
+            return;
+        }
+        if (!task.isCalendarSyncActive()) {
+            deleteLinkedEventOfInactiveTask(userId, task);
             return;
         }
 
@@ -118,14 +124,28 @@ public class GoogleCalendarService {
         log.info("[GoogleCalendarService] Event created. taskId={}, eventId={}", taskId, newEventId);
     }
 
+    private void deleteLinkedEventOfInactiveTask(Long userId, Task task) {
+        String eventId = task.getCalendarEventId();
+        if (eventId == null) {
+            log.info("[GoogleCalendarService] Task {} - Skipped (sync disabled)", task.getId());
+            return;
+        }
+        log.info(
+                "[GoogleCalendarService] Sync disabled but event linked. Deleting. taskId={}, eventId={}",
+                task.getId(),
+                eventId);
+        googleCalendarClient.deleteEvent(userId, eventId);
+    }
+
     private void saveCalendarEventId(Long userId, Long taskId, String eventId) {
         Integer updated = transactionTemplate.execute(
                 status -> taskRepository.updateCalendarEventIdOwnedBy(taskId, eventId, userId));
         if (updated == null || updated == 0) {
             log.warn(
-                    "[GoogleCalendarService] Task gone while creating event. Orphan event. taskId={}, eventId={}",
+                    "[GoogleCalendarService] Task gone or sync disabled while creating event. Enqueuing delete. taskId={}, eventId={}",
                     taskId,
                     eventId);
+            calendarOutboxService.enqueueDeleteOfCreatedEvent(taskId, eventId, userId);
         }
     }
 
@@ -133,23 +153,25 @@ public class GoogleCalendarService {
         return e.getStatusCode() == 404 || e.getStatusCode() == 410;
     }
 
-    /**
-     * DELETE: Payload의 eventId 기준으로 삭제
-     */
     @SuppressWarnings("unchecked")
     private void handleDelete(Long userId, Map<String, Object> payload) {
         Map<String, Object> event = (Map<String, Object>) payload.get("event");
-        String eventId = event == null ? null : (String) event.get("eventId");
         Long taskId = ((Number) payload.get("taskId")).longValue();
+        Set<String> eventIds = new LinkedHashSet<>();
+        if (event != null && event.get("eventId") instanceof String payloadEventId) {
+            eventIds.add(payloadEventId);
+        }
+        taskRepository.findCalendarEventIdOwnedBy(taskId, userId).ifPresent(eventIds::add);
 
-        if (eventId == null) {
-            // eventId 없으면 no-op
+        if (eventIds.isEmpty()) {
             log.info("[GoogleCalendarService] DELETE no-op - Task {} has no eventId", taskId);
             return;
         }
 
-        log.info("[GoogleCalendarService] Deleting event. taskId={}, eventId={}", taskId, eventId);
-        googleCalendarClient.deleteEvent(userId, eventId);
+        for (String eventId : eventIds) {
+            log.info("[GoogleCalendarService] Deleting event. taskId={}, eventId={}", taskId, eventId);
+            googleCalendarClient.deleteEvent(userId, eventId);
+        }
     }
 
     /**

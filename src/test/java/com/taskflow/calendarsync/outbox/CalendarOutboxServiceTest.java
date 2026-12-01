@@ -360,6 +360,30 @@ class CalendarOutboxServiceTest {
         }
     }
 
+    @Nested
+    @DisplayName("enqueueDeleteOfCreatedEvent: 워커가 만든 일정의 삭제 적재")
+    class EnqueueDeleteOfCreatedEventTest {
+
+        @Test
+        @DisplayName("SecurityContext 없이 받은 userId·eventId로 DELETE를 적재하고, PENDING DELETE가 있어도 건너뛰지 않는다")
+        void enqueuesWithoutSecurityContextEvenIfPendingDeleteExists() throws Exception {
+            SecurityContextHolder.clearContext();
+            lenient()
+                    .when(outboxRepository.existsByTaskIdAndStatusAndOpType(any(), any(), any()))
+                    .thenReturn(true);
+
+            outboxService.enqueueDeleteOfCreatedEvent(1L, "orphan-event", USER_ID);
+
+            var captor = org.mockito.ArgumentCaptor.forClass(CalendarOutbox.class);
+            verify(outboxRepository).save(captor.capture());
+            CalendarOutbox saved = captor.getValue();
+            assertThat(saved.getOpType()).isEqualTo(OutboxOpType.DELETE);
+            var payload = objectMapper.readTree(saved.getPayload());
+            assertThat(payload.path("event").path("eventId").asString()).isEqualTo("orphan-event");
+            assertThat(payload.path("meta").path("requestedByUserId").asLong()).isEqualTo(USER_ID);
+        }
+    }
+
     // =========================================================
     // Helper Methods
     // =========================================================

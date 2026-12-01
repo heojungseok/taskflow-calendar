@@ -223,10 +223,6 @@ public class SearchIntent {
         return mainAction != SearchActionIntent.UNKNOWN;
     }
 
-    public boolean hasUsefulSecondaryAction() {
-        return secondaryActions.stream().anyMatch(intent -> intent != SearchActionIntent.UNKNOWN);
-    }
-
     public boolean hasUsefulParticipantTerms() {
         return !participantTerms.isEmpty();
     }

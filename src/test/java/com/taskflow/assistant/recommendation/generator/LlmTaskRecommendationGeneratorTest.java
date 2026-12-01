@@ -57,8 +57,7 @@ class LlmTaskRecommendationGeneratorTest {
     @Test
     @DisplayName("제공자 오류는 같은 ErrorCode로 넘긴다")
     void mapsProviderFailure() {
-        provider.failWith(new LlmCallException(
-                ErrorCode.LLM_CONFIG_INVALID, "Ollama configuration invalid", 0, 0, null, null, null, List.of()));
+        provider.failWith(new LlmCallException(ErrorCode.LLM_CONFIG_INVALID, "Ollama configuration invalid", 0, 0));
 
         assertThatThrownBy(() -> generate())
                 .isInstanceOfSatisfying(
