@@ -89,6 +89,9 @@ pub enum Notice {
         outcome: Outcome,
         revert_pr: Option<RevertPr>,
     },
+    AutoRestart {
+        outcome: Outcome,
+    },
 }
 
 #[derive(Debug, Clone)]

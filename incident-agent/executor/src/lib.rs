@@ -6,31 +6,24 @@ use contract::{Action, ActionRequest, ActionResult, GitSha, Outcome, RequestId, 
 
 use guard::Approved;
 
+mod command;
 mod guard;
 mod journal;
+mod liveness;
 mod memory;
 mod request;
 mod setup;
 mod store;
 
-pub use setup::Setup;
+pub use command::{Command, Proof};
+pub use liveness::{Container, Liveness, LivenessConfig};
+pub use setup::{Paths, Setup};
 
 pub trait CommandRunner {
     fn run(&self, command: &Command) -> Result<Option<RevertPr>, String>;
 }
 
 type Decided = (Outcome, Option<RevertPr>);
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Command {
-    #[non_exhaustive]
-    RestartBackend,
-    #[non_exhaustive]
-    RollbackBackend {
-        observed: contract::GitSha,
-        target: contract::GitSha,
-    },
-}
 
 pub trait Clock {
     fn now_unix(&self) -> u64;
@@ -43,9 +36,9 @@ pub fn execute(
     clock: &impl Clock,
 ) -> io::Result<ActionResult> {
     let id = request_id_from_file_name(request_file)?;
-    let _lock = acquire_lock(setup)?;
+    let _lock = acquire_lock(&setup.paths)?;
     let now = clock.now_unix();
-    if !store::claim(setup, &id)? {
+    if !store::claim(&setup.paths, &id)? {
         return Ok(rejected(&id, "request id already used", now));
     }
     let (outcome, revert_pr) = match request::load(request_file, &id) {
@@ -57,19 +50,19 @@ pub fn execute(
         Some(revert_pr) => result.with_revert_pr(revert_pr),
         None => result,
     };
-    store::record(setup, &result)?;
+    store::record(&setup.paths, &result)?;
     Ok(result)
 }
 
-fn acquire_lock(setup: &Setup) -> io::Result<fs::File> {
-    if let Some(dir) = setup.lock_file.parent() {
+fn acquire_lock(paths: &Paths) -> io::Result<fs::File> {
+    if let Some(dir) = paths.lock_file.parent() {
         fs::create_dir_all(dir)?;
     }
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(&setup.lock_file)?;
+        .open(&paths.lock_file)?;
     file.lock()?;
     Ok(file)
 }
@@ -102,8 +95,8 @@ fn decide(
         Err(reason) => return Ok(rejected_outcome(reason)),
     };
     match request.action() {
-        Action::RestartBackend {} => match journal::restart_allowed(&setup.deploy_journal) {
-            Ok(()) => Ok(run(runner, &approved, &Command::RestartBackend)),
+        Action::RestartBackend {} => match journal::restart_allowed(&setup.paths.deploy_journal) {
+            Ok(()) => Ok(run(runner, &Command::restart(&approved))),
             Err(reason) => Ok(rejected_outcome(&reason)),
         },
         Action::Rollback { target_sha } => rollback(setup, runner, &approved, target_sha),
@@ -125,28 +118,25 @@ fn rollback(
     approved: &Approved,
     target: &GitSha,
 ) -> io::Result<Decided> {
-    let command = match journal::rollback_command(&setup.deploy_journal, target) {
-        Ok(command) => command,
+    let (observed, target) = match journal::rollback_pair(&setup.paths.deploy_journal, target) {
+        Ok(pair) => pair,
         Err(reason) => return Ok(rejected_outcome(&reason)),
     };
-    let Command::RollbackBackend { observed, target } = &command else {
-        return Ok(rejected_outcome("rollback not allowed"));
-    };
-    match memory::contains(setup, target) {
+    match memory::contains(setup, &target) {
         Ok(false) => {}
         Ok(true) => return Ok(rejected_outcome("rollback target was rolled back from")),
         Err(reason) => return Ok(rejected_outcome(&reason)),
     }
-    memory::remember(setup, observed)?;
-    Ok(run(runner, approved, &command))
+    memory::remember(setup, &observed)?;
+    Ok(run(runner, &Command::rollback(observed, target, approved)))
 }
 
-fn run(runner: &impl CommandRunner, _approved: &Approved, command: &Command) -> Decided {
+fn run(runner: &impl CommandRunner, command: &Command) -> Decided {
     match runner.run(command) {
         Ok(reported) => {
             let revert_pr = match command {
                 Command::RollbackBackend { .. } => reported,
-                Command::RestartBackend => None,
+                Command::RestartBackend { .. } => None,
             };
             (Outcome::Executed {}, revert_pr)
         }

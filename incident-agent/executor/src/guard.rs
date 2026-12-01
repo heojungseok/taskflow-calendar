@@ -38,7 +38,7 @@ pub(crate) fn verify(
 }
 
 fn load(setup: &Setup) -> io::Result<Option<State>> {
-    let body = match fs::read_to_string(&setup.guard_file) {
+    let body = match fs::read_to_string(&setup.paths.guard_file) {
         Ok(body) => body,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
@@ -58,13 +58,14 @@ fn parse(body: &str) -> Option<State> {
 
 fn save(setup: &Setup, failures: u32, last_step: u64) -> io::Result<()> {
     let dir = setup
+        .paths
         .guard_file
         .parent()
         .ok_or_else(|| io::Error::other("guard file has no parent"))?;
     fs::create_dir_all(dir)?;
     let mut temp = NamedTempFile::new_in(dir)?;
     write!(temp, "{failures} {last_step}")?;
-    temp.persist(&setup.guard_file)
+    temp.persist(&setup.paths.guard_file)
         .map_err(|error| error.error)?;
     Ok(())
 }

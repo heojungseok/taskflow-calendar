@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use contract::{DiscordUserId, Outcome};
+use contract::{ActionResult, DiscordUserId, Outcome};
 use incident::{Command, DeployScope, Event, Incidents, Notice, ProposedAction, Verdict};
 
 fn verdict(incidents: &mut Incidents, incident: u64, by: &str, verdict: Verdict) -> Vec<Command> {
@@ -230,4 +230,53 @@ fn audit_log_keeps_who_did_what_without_totp_codes_and_survives_reopening() {
         proposals(&reopened_tick).is_empty(),
         "state must survive reopening"
     );
+}
+
+#[test]
+fn a_liveness_result_without_a_request_becomes_an_auto_restart_notice() {
+    let mut incidents = incidents();
+    for outcome in [
+        Outcome::Executed {},
+        Outcome::Failed {
+            reason: "docker".to_owned(),
+        },
+        Outcome::Rejected {
+            reason: "stopped".to_owned(),
+        },
+    ] {
+        let result = ActionResult::new(
+            contract::RequestId::try_from("liveness-1764120000".to_owned()).unwrap(),
+            outcome.clone(),
+            T0,
+        )
+        .with_trigger(contract::Trigger::Liveness);
+
+        let commands = incidents
+            .handle(Event::ExecutionResult(result), T0)
+            .unwrap();
+
+        assert!(
+            matches!(
+                commands.as_slice(),
+                [Command::Post(Notice::AutoRestart { outcome: posted })] if posted == &outcome
+            ),
+            "{outcome:?}"
+        );
+    }
+}
+
+#[test]
+fn a_result_without_trigger_and_request_is_still_ignored() {
+    let mut incidents = incidents();
+    let result = ActionResult::new(
+        contract::RequestId::try_from("liveness-1".to_owned()).unwrap(),
+        Outcome::Executed {},
+        T0,
+    );
+
+    let commands = incidents
+        .handle(Event::ExecutionResult(result), T0)
+        .unwrap();
+
+    assert!(commands.is_empty());
 }

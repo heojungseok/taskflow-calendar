@@ -1,6 +1,6 @@
 use contract::{
     Action, ActionRequest, ActionResult, DiscordUserId, GitSha, IncidentId, Outcome, RequestId,
-    RevertPr, RevertPrUrl, TotpCode,
+    RevertPr, RevertPrUrl, TotpCode, Trigger,
 };
 
 const SHA: &str = "1f2a9320000000000000000000000000000000ab";
@@ -204,4 +204,27 @@ fn revert_pr_url_only_accepts_pull_requests_of_this_repository() {
     ] {
         assert!(RevertPrUrl::try_from(bad.to_owned()).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn trigger_json_shape_is_fixed_and_absent_for_requested_actions() {
+    let triggered = executed().with_trigger(Trigger::Liveness);
+
+    assert_eq!(
+        serde_json::to_value(&triggered).unwrap(),
+        serde_json::json!({
+            "request_id": "req-1",
+            "outcome": {"kind": "executed"},
+            "finished_at_unix": 10,
+            "trigger": "liveness"
+        })
+    );
+    let read_back: ActionResult =
+        serde_json::from_value(serde_json::to_value(&triggered).unwrap()).unwrap();
+    assert_eq!(read_back.trigger(), Some(Trigger::Liveness));
+    assert!(
+        !serde_json::to_string(&executed())
+            .unwrap()
+            .contains("trigger")
+    );
 }

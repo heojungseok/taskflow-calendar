@@ -259,3 +259,28 @@ fn action_result_names_which_action_ran() {
         assert!(message.text.contains(&expected), "{}", message.text);
     }
 }
+
+#[test]
+fn 자동_재시작_알림은_liveness_실패와_결과를_말하고_버튼이_없다() {
+    for (outcome, word) in [
+        (Outcome::Executed {}, "다시 시작"),
+        (
+            Outcome::Failed {
+                reason: "docker".to_owned(),
+            },
+            "실패",
+        ),
+        (
+            Outcome::Rejected {
+                reason: "stopped".to_owned(),
+            },
+            "멈췄다",
+        ),
+    ] {
+        let message = render(&Notice::AutoRestart { outcome }, None);
+
+        assert!(message.text.contains("liveness 실패로 자동 재시작"));
+        assert!(message.text.contains(word), "{}", message.text);
+        assert!(message.buttons.is_empty());
+    }
+}
