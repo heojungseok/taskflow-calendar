@@ -125,9 +125,9 @@ fn 정보성_agent_observability_행은_어디에_있어도_무시한다() {
 }
 
 #[test]
-fn 앞이_migration이거나_성공이_아니거나_범위가_다르면_거부한다() {
+fn 앞이_성공이_아니거나_범위가_다르면_거부한다() {
     for before in [
-        (A, "success", "migration"),
+        (A, "rolled-back", "backend"),
         (A, "approval-failed", "backend"),
         (A, "success", "none"),
         (A, "success", "frontend-x"),
@@ -156,13 +156,12 @@ fn 마지막이_관찰_성공_쌍이_아니면_거부한다() {
             (B, "deployment-failed", "backend"),
         ],
         vec![(B, "observing", "backend"), (C, "success", "backend")],
-        vec![(B, "observing", "backend"), (B, "success", "migration")],
+        vec![(B, "observing", "backend"), (B, "rolled-back", "backend")],
         vec![(B, "observing", "full"), (B, "success", "backend")],
         vec![
             (B, "success", "backend"),
             (B, "deployment-running", "backend"),
         ],
-        vec![(B, "observing", "migration"), (B, "success", "migration")],
         vec![(B, "observing", "frontend"), (B, "success", "frontend")],
     ];
     for tail in unsettled {
@@ -181,7 +180,7 @@ fn 재시작은_마지막_운영_행이_success_또는_rolled_back일_때만_허
     assert!(allowed(&[(A, "success", "frontend")]));
     assert!(allowed(&[
         (A, "success", "backend"),
-        (B, "rolled-back", "migration")
+        (B, "rolled-back", "backend")
     ]));
     assert!(!allowed(&[
         (A, "success", "backend"),
@@ -207,25 +206,17 @@ fn 재시작_판단은_observability_agent_정보성_행을_제외한다() {
 }
 
 #[test]
-fn 지정한_범위의_마지막_success_행을_돌려준다() {
+fn 마지막_운영_success_행을_돌려준다() {
     let body = format!(
-        "2025-11-26T01:00:00Z\t{A}\tsuccess\tfull\t1\th\n2025-11-26T02:00:00Z\t{B}\tdeployment-running\tbackend\t1\th\n"
+        "2025-11-26T01:00:00Z\t{A}\tsuccess\tfull\t1\th\n2025-11-26T02:00:00Z\t{B}\tdeployment-running\tbackend\t1\th\n2025-11-26T03:00:00Z\t{C}\tsuccess\tobservability\t1\th\n"
     );
-    let last = parse(&body)
-        .unwrap()
-        .last_success_in(&["full", "backend"])
-        .unwrap();
+    let last = parse(&body).unwrap().last_success().unwrap();
     assert_eq!(last.time, "2025-11-26T01:00:00Z");
     assert_eq!(last.sha.as_str(), A);
     assert_eq!(last.scope, "full");
     assert!(
         journal(&[(A, "deployment-running", "full")])
-            .last_success_in(&["full"])
-            .is_none()
-    );
-    assert!(
-        journal(&[(A, "success", "none")])
-            .last_success_in(&["full"])
+            .last_success()
             .is_none()
     );
 }
@@ -247,4 +238,26 @@ fn 형식이_틀리면_전체가_실패한다() {
         read(Path::new("/nonexistent/journal.tsv")).err(),
         Some(ReadError::Unreadable)
     );
+}
+
+#[test]
+fn 같은_sha가_실패한_뒤_재시도로_관찰을_통과해도_직전_배포로_되돌린다() {
+    let retried = with_before(
+        &[
+            (A, "success", "backend"),
+            (B, "deployment-failed", "backend"),
+            (B, "deployment-running", "backend"),
+        ],
+        &RELEASE,
+    );
+    assert_eq!(target(&retried).as_deref(), Some(A));
+    let reapproved = [
+        (A, "success", "full"),
+        (B, "approval-failed", "full"),
+        (B, "pending-approval", "full"),
+        (B, "approval-running", "full"),
+        (B, "observing", "full"),
+        (B, "success", "full"),
+    ];
+    assert_eq!(target(&reapproved).as_deref(), Some(A));
 }

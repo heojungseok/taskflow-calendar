@@ -20,6 +20,7 @@ pub struct Success {
 
 pub struct Rollback {
     pub observed: GitSha,
+    pub observed_at: String,
     pub target: GitSha,
 }
 
@@ -86,12 +87,10 @@ impl Journal {
             .is_some_and(|row| matches!(row.status.as_str(), "success" | "rolled-back"))
     }
 
-    pub fn last_success_in(&self, scopes: &[&str]) -> Option<Success> {
-        let row = self
-            .rows
-            .iter()
-            .rev()
-            .find(|row| row.status == "success" && scopes.contains(&row.scope.as_str()))?;
+    pub fn last_success(&self) -> Option<Success> {
+        let row = self.rows.iter().rev().find(|row| {
+            row.status == "success" && matches!(row.scope.as_str(), "frontend" | "backend" | "full")
+        })?;
         Some(Success {
             time: row.time.clone(),
             sha: row.sha.clone(),
@@ -125,6 +124,7 @@ impl Journal {
         let target = previous_deploy(earlier, &success.sha)?;
         Some(Rollback {
             observed: success.sha.clone(),
+            observed_at: success.time.clone(),
             target,
         })
     }
@@ -135,7 +135,12 @@ fn previous_deploy(earlier: &[&Row], observed: &GitSha) -> Option<GitSha> {
         row.sha == *observed
             && matches!(
                 row.status.as_str(),
-                "deployment-running" | "retry-runtime" | "approval-running" | "pending-approval"
+                "deployment-running"
+                    | "retry-runtime"
+                    | "approval-running"
+                    | "pending-approval"
+                    | "deployment-failed"
+                    | "approval-failed"
             )
     });
     let found = rows.next()?;

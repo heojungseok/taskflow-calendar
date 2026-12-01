@@ -4,36 +4,39 @@ use incident::{Deploy, DeployScope};
 
 use crate::rfc3339;
 
-const SCOPES: [&str; 4] = ["frontend", "backend", "full", "migration"];
-
 fn scope_of(text: &str) -> Option<DeployScope> {
     match text {
         "frontend" => Some(DeployScope::Frontend),
         "backend" => Some(DeployScope::Backend),
         "full" => Some(DeployScope::Full),
-        "migration" => Some(DeployScope::Migration),
         _ => None,
     }
 }
 
 pub(crate) fn last_deploy(path: &Path) -> Option<Deploy> {
     let journal = journal::read(path).ok()?;
-    let last = journal.last_success_in(&SCOPES)?;
-    let scope = scope_of(&last.scope)?;
-    let at_unix = rfc3339::parse_unix(&last.time)?;
-    let image_scope = matches!(scope, DeployScope::Backend | DeployScope::Full);
-    let rollback = journal.rollback().filter(|_| image_scope);
-    // incident의 flow_alerts는 Backend일 때만 되돌리기를 제안하므로, 여기서 Backend는 backend 이미지 되돌리기가 가능하다는 뜻이다(full 배포 포함).
-    let (scope, previous_sha) = match (scope, rollback) {
-        (_, Some(rollback)) => (DeployScope::Backend, rollback.target),
-        (DeployScope::Backend, None) => (DeployScope::Full, last.sha.clone()),
-        (other, None) => (other, last.sha.clone()),
+    if let Some(rollback) = journal.rollback() {
+        return rollbackable_backend_image(rollback);
+    }
+    let last = journal.last_success()?;
+    let scope = match scope_of(&last.scope)? {
+        DeployScope::Backend => DeployScope::Full,
+        other => other,
     };
     Some(Deploy {
-        sha: last.sha,
-        previous_sha,
+        sha: last.sha.clone(),
+        previous_sha: last.sha,
         scope,
-        at_unix,
+        at_unix: rfc3339::parse_unix(&last.time)?,
+    })
+}
+
+fn rollbackable_backend_image(rollback: journal::Rollback) -> Option<Deploy> {
+    Some(Deploy {
+        sha: rollback.observed,
+        previous_sha: rollback.target,
+        scope: DeployScope::Backend,
+        at_unix: rfc3339::parse_unix(&rollback.observed_at)?,
     })
 }
 
@@ -177,7 +180,6 @@ mod tests {
         for (name, scope) in [
             ("frontend", DeployScope::Frontend),
             ("full", DeployScope::Full),
-            ("migration", DeployScope::Migration),
         ] {
             let deploy = deploy_from(&[
                 row("2025-11-26T00:00:00Z", A, "success", "full"),
@@ -211,5 +213,37 @@ mod tests {
         );
         assert!(deploy_from(&[extra_column]).is_none());
         assert!(last_deploy(Path::new("/nonexistent/journal.tsv")).is_none());
+    }
+
+    #[test]
+    fn t35_뒤에_frontend_배포가_있어도_관찰을_통과한_backend_배포를_되돌릴_수_있게_낸다() {
+        let rows = after(
+            after(
+                vec![row("2025-11-26T09:00:00Z", A, "success", "backend")],
+                backend_release(B, 10),
+            ),
+            vec![row("2025-11-26T11:00:00Z", F, "success", "frontend")],
+        );
+        let deploy = deploy_from(&rows).unwrap();
+        assert_eq!(deploy.sha.as_str(), B);
+        assert_eq!(deploy.previous_sha.as_str(), A);
+        assert_eq!(deploy.scope, DeployScope::Backend);
+        assert_eq!(deploy.at_unix, 1_764_151_200);
+    }
+
+    #[test]
+    fn t35_관찰을_통과한_full_배포는_backend_이미지_되돌리기로_낸다() {
+        let at = "2025-11-26T10:00:00Z";
+        let rows = vec![
+            row("2025-11-26T09:00:00Z", A, "success", "backend"),
+            row(at, B, "pending-approval", "full"),
+            row(at, B, "approval-running", "full"),
+            row(at, B, "observing", "full"),
+            row(at, B, "success", "full"),
+        ];
+        let deploy = deploy_from(&rows).unwrap();
+        assert_eq!(deploy.sha.as_str(), B);
+        assert_eq!(deploy.previous_sha.as_str(), A);
+        assert_eq!(deploy.scope, DeployScope::Backend);
     }
 }
