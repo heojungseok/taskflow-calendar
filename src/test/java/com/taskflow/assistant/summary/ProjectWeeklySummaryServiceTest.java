@@ -459,7 +459,7 @@ class ProjectWeeklySummaryServiceTest {
             task.changeStatus(status);
         }
         if (eventId != null) {
-            task.setCalendarEventId(eventId);
+            ReflectionTestUtils.setField(task, "calendarEventId", eventId);
         }
         return task;
     }

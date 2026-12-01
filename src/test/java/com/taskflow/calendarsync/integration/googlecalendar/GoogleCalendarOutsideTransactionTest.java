@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -178,7 +179,7 @@ class GoogleCalendarOutsideTransactionTest {
     private Task saveTask(String eventId) {
         Task task = Task.createTask(
                 project, "일정 확인", "설명", null, null, LocalDateTime.now().plusDays(1), true);
-        task.setCalendarEventId(eventId);
+        ReflectionTestUtils.setField(task, "calendarEventId", eventId);
         Task saved = taskRepository.saveAndFlush(task);
         savedTaskIds.add(saved.getId());
         return saved;

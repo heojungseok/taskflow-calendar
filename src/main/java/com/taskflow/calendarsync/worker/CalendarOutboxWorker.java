@@ -189,11 +189,6 @@ public class CalendarOutboxWorker {
     }
 
     /**
-     * 401 발생 시 토큰 갱신 후 재시도 대상으로 남김
-     * - 갱신 성공 → markForRetry (다음 polling에서 재시도)
-     * - 갱신 실패 → markFailed (수동 확인 필요)
-     */
-    /**
      * 구글 연동이 없으면 SKIPPED로 종결하고 true를 반환한다.
      *
      * <p>FAILED와 나누는 이유는 관측이다. "조치가 필요한 실패"와 "정상적으로 하지 않는 것"이

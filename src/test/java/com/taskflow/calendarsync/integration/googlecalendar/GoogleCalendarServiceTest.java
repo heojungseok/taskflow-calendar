@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.taskflow.calendarsync.outbox.CalendarOutbox;
+import com.taskflow.calendarsync.outbox.CalendarOutboxService;
 import com.taskflow.calendarsync.outbox.OutboxOpType;
 import com.taskflow.calendarsync.outbox.OutboxStatus;
 import com.taskflow.common.exception.NonRetryableIntegrationException;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
@@ -45,6 +47,9 @@ class GoogleCalendarServiceTest {
     @Mock
     private ObjectMapper objectMapper;
 
+    @Mock
+    private CalendarOutboxService calendarOutboxService;
+
     private GoogleCalendarService googleCalendarService;
 
     @BeforeEach
@@ -53,7 +58,8 @@ class GoogleCalendarServiceTest {
                 googleCalendarClient,
                 taskRepository,
                 objectMapper,
-                new TransactionTemplate(mock(PlatformTransactionManager.class)));
+                new TransactionTemplate(mock(PlatformTransactionManager.class)),
+                calendarOutboxService);
     }
 
     @Test
@@ -140,6 +146,24 @@ class GoogleCalendarServiceTest {
     }
 
     @Test
+    @DisplayName("일정을 만드는 사이 Task가 삭제돼 eventId 저장이 0건이면, 방금 만든 일정을 지우는 DELETE를 적재한다")
+    void handle_upsertCreate_whenTaskDeletedMeanwhile_enqueuesDeleteOfCreatedEvent() throws Exception {
+        Task task = taskWithSchedule(TASK_ID, null, LocalDateTime.of(2026, 3, 29, 18, 0), null);
+        CalendarOutbox outbox = upsertOutbox(TASK_ID);
+
+        when(objectMapper.readValue(eq(outbox.getPayload()), eq(Map.class))).thenReturn(payloadMap(TASK_ID, USER_ID));
+        when(taskRepository.findByIdAndDeletedFalse(TASK_ID)).thenReturn(Optional.of(task));
+        when(googleCalendarClient.createEvent(eq(USER_ID), org.mockito.ArgumentMatchers.any()))
+                .thenReturn("created-event");
+        when(taskRepository.updateCalendarEventIdOwnedBy(TASK_ID, "created-event", USER_ID))
+                .thenReturn(0);
+
+        googleCalendarService.handle(outbox);
+
+        verify(calendarOutboxService).enqueueDeleteOfCreatedEvent(TASK_ID, "created-event", USER_ID);
+    }
+
+    @Test
     @DisplayName("DELETE 처리 시 payload eventId 기준으로 Google 이벤트를 삭제한다")
     void handle_delete_callsDeleteEvent() throws Exception {
         CalendarOutbox outbox = deleteOutbox(TASK_ID);
@@ -154,7 +178,21 @@ class GoogleCalendarServiceTest {
     }
 
     @Test
-    @DisplayName("DELETE 처리 시 payload eventId가 없으면 no-op 처리한다")
+    @DisplayName("DELETE payload에 eventId가 없으면 소유자 범위에서 Task의 최신 eventId를 다시 읽어 삭제한다")
+    void handle_delete_withoutPayloadEventId_usesLatestTaskEventId() throws Exception {
+        CalendarOutbox outbox = deleteOutbox(TASK_ID);
+
+        when(objectMapper.readValue(eq(outbox.getPayload()), eq(Map.class)))
+                .thenReturn(payloadMap(TASK_ID, USER_ID, null));
+        when(taskRepository.findCalendarEventIdOwnedBy(TASK_ID, USER_ID)).thenReturn(Optional.of("late-event"));
+
+        googleCalendarService.handle(outbox);
+
+        verify(googleCalendarClient).deleteEvent(USER_ID, "late-event");
+    }
+
+    @Test
+    @DisplayName("DELETE 처리 시 payload와 Task 모두 eventId가 없으면 no-op 처리한다")
     void handle_delete_withoutEventId_isNoOp() throws Exception {
         CalendarOutbox outbox = deleteOutbox(TASK_ID);
 
@@ -210,7 +248,7 @@ class GoogleCalendarServiceTest {
         setField(task, "id", id);
         setField(task, "status", TaskStatus.IN_PROGRESS);
         if (eventId != null) {
-            task.setCalendarEventId(eventId);
+            ReflectionTestUtils.setField(task, "calendarEventId", eventId);
         }
         return task;
     }

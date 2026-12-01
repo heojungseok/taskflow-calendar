@@ -80,11 +80,6 @@ public class OAuthGoogleToken {
         this.updatedAt = LocalDateTime.now(ZoneOffset.UTC);
     }
 
-    // ✅ 3. 만료 확인
-    public boolean isExpired() {
-        return expiryAt.isBefore(LocalDateTime.now(ZoneOffset.UTC).plusSeconds(60));
-    }
-
     public boolean isExpiringSoon(int minutesBefore) {
         return LocalDateTime.now(ZoneOffset.UTC).plusMinutes(minutesBefore).isAfter(expiryAt);
     }
