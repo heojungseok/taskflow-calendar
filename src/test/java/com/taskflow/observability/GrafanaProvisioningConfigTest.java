@@ -227,6 +227,8 @@ class GrafanaProvisioningConfigTest {
                 .contains("summary: ID 대입 의심", "summary: OAuth 로그인 실패")
                 .contains("{{ $externalURL }}d/taskflow/taskflow")
                 .doesNotContain("taskflow-boundary-check");
+        assertThat(Files.readString(Path.of("deploy/grafana/dashboards/taskflow.json")))
+                .doesNotContain("taskflow-boundary-check");
         assertThat(policies)
                 .contains("receiver: Discord security", "[service, =, security]", "group_by: [alertname, ip]");
         assertThat(security).contains("status = \"429\" | upstream = \"\"");
