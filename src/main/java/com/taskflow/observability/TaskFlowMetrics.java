@@ -69,6 +69,15 @@ public class TaskFlowMetrics {
         demoIpLimiterErrors.increment();
     }
 
+    public void llmLimited(String reason) {
+        registry.counter("taskflow_llm_limited_total", "reason", reason).increment();
+    }
+
+    public void rateLimiterUnavailable(String limiter) {
+        registry.counter("taskflow_rate_limiter_unavailable_total", "limiter", limiter)
+                .increment();
+    }
+
     public void demoUserExpired() {
         demoUsersExpired.increment();
     }

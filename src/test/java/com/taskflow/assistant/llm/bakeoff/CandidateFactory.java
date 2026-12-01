@@ -1,5 +1,6 @@
 package com.taskflow.assistant.llm.bakeoff;
 
+import com.taskflow.assistant.llm.LlmCallGates;
 import com.taskflow.assistant.llm.LlmClient;
 import com.taskflow.assistant.llm.LlmFeature;
 import com.taskflow.assistant.llm.LlmProvider;
@@ -54,7 +55,7 @@ final class CandidateFactory {
         for (LlmFeature feature : LlmFeature.values()) {
             routing.put(feature, metered.name());
         }
-        LlmClient client = new LlmClient(List.of(metered), new LlmRoutingProperties(routing));
+        LlmClient client = new LlmClient(List.of(metered), new LlmRoutingProperties(routing), LlmCallGates.unlimited());
         TaskFlowMetrics metrics = new TaskFlowMetrics(new SimpleMeterRegistry());
         return new Generators(
                 new LlmTaskSearchIntentParser(properties.search(), objectMapper, metrics, client),

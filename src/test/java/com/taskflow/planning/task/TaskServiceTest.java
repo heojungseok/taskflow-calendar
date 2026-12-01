@@ -8,7 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.taskflow.identity.user.DemoUsageService;
+import com.taskflow.identity.user.UsageLimiter;
 import com.taskflow.identity.user.User;
 import com.taskflow.identity.user.UserRepository;
 import com.taskflow.observability.TaskFlowMetrics;
@@ -66,7 +66,7 @@ class TaskServiceTest {
     private UserRepository userRepository;
 
     @Mock
-    private DemoUsageService demoUsageService;
+    private UsageLimiter usageLimiter;
 
     @Mock
     private TaskHistoryRepository historyRepository;
