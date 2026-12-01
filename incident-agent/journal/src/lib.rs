@@ -1,0 +1,144 @@
+use std::fs;
+use std::path::Path;
+
+use contract::GitSha;
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReadError {
+    Unreadable,
+    Malformed,
+}
+
+pub struct Success {
+    pub time: String,
+    pub sha: GitSha,
+    pub scope: String,
+}
+
+pub struct Rollback {
+    pub observed: GitSha,
+    pub target: GitSha,
+}
+
+pub struct Journal {
+    rows: Vec<Row>,
+}
+
+struct Row {
+    time: String,
+    sha: GitSha,
+    status: String,
+    scope: String,
+}
+
+pub fn read(path: &Path) -> Result<Journal, ReadError> {
+    let body = fs::read_to_string(path).map_err(|_| ReadError::Unreadable)?;
+    parse(&body)
+}
+
+pub fn parse(body: &str) -> Result<Journal, ReadError> {
+    let mut rows = Vec::new();
+    for line in body.lines().filter(|line| !line.is_empty()) {
+        rows.push(parse_row(line)?);
+    }
+    rows.retain(is_runtime);
+    Ok(Journal { rows })
+}
+
+fn parse_row(line: &str) -> Result<Row, ReadError> {
+    let fields: Vec<&str> = line.split('\t').collect();
+    let [time, sha, status, scope, _, _] = fields[..] else {
+        return Err(ReadError::Malformed);
+    };
+    let sha = GitSha::try_from(sha.to_owned()).map_err(|_| ReadError::Malformed)?;
+    Ok(Row {
+        time: time.to_owned(),
+        sha,
+        status: status.to_owned(),
+        scope: scope.to_owned(),
+    })
+}
+
+fn is_runtime(row: &Row) -> bool {
+    const INFORMATIONAL: [&str; 4] = [
+        "no-change",
+        "ci-rejected",
+        "classification-required",
+        "reconciled-classification-required",
+    ];
+    !INFORMATIONAL.contains(&row.status.as_str())
+        && !matches!(row.scope.as_str(), "agent" | "observability")
+}
+
+impl Row {
+    fn backend_image(&self) -> bool {
+        matches!(self.scope.as_str(), "backend" | "full")
+    }
+}
+
+impl Journal {
+    pub fn restart_allowed(&self) -> bool {
+        self.rows
+            .last()
+            .is_some_and(|row| matches!(row.status.as_str(), "success" | "rolled-back"))
+    }
+
+    pub fn last_success_in(&self, scopes: &[&str]) -> Option<Success> {
+        let row = self
+            .rows
+            .iter()
+            .rev()
+            .find(|row| row.status == "success" && scopes.contains(&row.scope.as_str()))?;
+        Some(Success {
+            time: row.time.clone(),
+            sha: row.sha.clone(),
+            scope: row.scope.clone(),
+        })
+    }
+
+    pub fn rollback(&self) -> Option<Rollback> {
+        let last = self.rows.last()?;
+        let frontend_unsettled =
+            last.scope == "frontend" && !matches!(last.status.as_str(), "success" | "reconciled");
+        if frontend_unsettled {
+            return None;
+        }
+        let chain: Vec<&Row> = self
+            .rows
+            .iter()
+            .filter(|row| row.scope != "frontend")
+            .collect();
+        let [earlier @ .., observing, success] = chain.as_slice() else {
+            return None;
+        };
+        let settled = observing.status == "observing"
+            && success.status == "success"
+            && observing.sha == success.sha
+            && observing.scope == success.scope
+            && success.backend_image();
+        if !settled {
+            return None;
+        }
+        let target = previous_deploy(earlier, &success.sha)?;
+        Some(Rollback {
+            observed: success.sha.clone(),
+            target,
+        })
+    }
+}
+
+fn previous_deploy(earlier: &[&Row], observed: &GitSha) -> Option<GitSha> {
+    let mut rows = earlier.iter().rev().skip_while(|row| {
+        row.sha == *observed
+            && matches!(
+                row.status.as_str(),
+                "deployment-running" | "retry-runtime" | "approval-running" | "pending-approval"
+            )
+    });
+    let found = rows.next()?;
+    let deployable = found.status == "success" && found.backend_image();
+    (deployable && found.sha != *observed).then(|| found.sha.clone())
+}

@@ -11,6 +11,7 @@ workspace = true
 analyzer = { path = "../analyzer" }
 axum = "0.8.9"
 contract = { path = "../contract" }
+journal = { path = "../journal" }
 incident = { path = "../incident" }
 ollama = { path = "../ollama" }
 serde = { version = "1.0.228", features = ["derive"] }

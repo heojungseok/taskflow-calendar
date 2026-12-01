@@ -1,76 +1,10 @@
-use std::fs;
 use std::path::Path;
 
-use contract::GitSha;
 use incident::{Deploy, DeployScope};
 
 use crate::rfc3339;
 
-const INFORMATIONAL: [&str; 4] = [
-    "no-change",
-    "ci-rejected",
-    "classification-required",
-    "reconciled-classification-required",
-];
-
-const ANALYZER_SCOPE: &str = "agent";
-
-struct Row {
-    time: String,
-    sha: GitSha,
-    status: String,
-    scope: String,
-}
-
-impl Row {
-    fn is(&self, status: &str, scope: &str) -> bool {
-        self.status == status && self.scope == scope
-    }
-}
-
-fn parse_row(line: &str) -> Option<Row> {
-    let fields: Vec<&str> = line.split('\t').collect();
-    let [time, sha, status, scope, _, _] = fields[..] else {
-        return None;
-    };
-    Some(Row {
-        time: time.to_owned(),
-        sha: GitSha::try_from(sha.to_owned()).ok()?,
-        status: status.to_owned(),
-        scope: scope.to_owned(),
-    })
-}
-
-fn read_rows(path: &Path) -> Option<Vec<Row>> {
-    let body = fs::read_to_string(path).ok()?;
-    let mut rows = Vec::new();
-    for line in body.lines().filter(|line| !line.is_empty()) {
-        rows.push(parse_row(line)?);
-    }
-    rows.retain(|row| !INFORMATIONAL.contains(&row.status.as_str()) && row.scope != ANALYZER_SCOPE);
-    Some(rows)
-}
-
-fn previous_deploy<'a>(earlier: &'a [Row], observed: &GitSha) -> Option<&'a Row> {
-    let mut rows = earlier.iter().rev().skip_while(|row| {
-        row.sha == *observed
-            && matches!(row.status.as_str(), "deployment-running" | "retry-runtime")
-    });
-    let found = rows.find(|row| row.scope != "frontend")?;
-    let deployable = matches!(found.scope.as_str(), "backend" | "full");
-    (found.status == "success" && deployable && found.sha != *observed).then_some(found)
-}
-
-fn rollback_target(rows: &[Row]) -> Option<GitSha> {
-    let [earlier @ .., observing, last] = rows else {
-        return None;
-    };
-    let settled = last.is("success", "backend") && observing.is("observing", "backend");
-    if !settled || observing.sha != last.sha {
-        return None;
-    }
-    previous_deploy(earlier, &last.sha).map(|row| row.sha.clone())
-}
+const SCOPES: [&str; 4] = ["frontend", "backend", "full", "migration"];
 
 fn scope_of(text: &str) -> Option<DeployScope> {
     match text {
@@ -83,25 +17,20 @@ fn scope_of(text: &str) -> Option<DeployScope> {
 }
 
 pub(crate) fn last_deploy(path: &Path) -> Option<Deploy> {
-    let rows = read_rows(path)?;
-    let (last, scope) = rows
-        .iter()
-        .rev()
-        .filter(|row| row.status == "success")
-        .find_map(|row| Some((row, scope_of(&row.scope)?)))?;
+    let journal = journal::read(path).ok()?;
+    let last = journal.last_success_in(&SCOPES)?;
+    let scope = scope_of(&last.scope)?;
     let at_unix = rfc3339::parse_unix(&last.time)?;
-    let rollback = if scope == DeployScope::Backend {
-        rollback_target(&rows)
-    } else {
-        None
-    };
+    let image_scope = matches!(scope, DeployScope::Backend | DeployScope::Full);
+    let rollback = journal.rollback().filter(|_| image_scope);
+    // incident의 flow_alerts는 Backend일 때만 되돌리기를 제안하므로, 여기서 Backend는 backend 이미지 되돌리기가 가능하다는 뜻이다(full 배포 포함).
     let (scope, previous_sha) = match (scope, rollback) {
-        (DeployScope::Backend, Some(previous)) => (DeployScope::Backend, previous),
+        (_, Some(rollback)) => (DeployScope::Backend, rollback.target),
         (DeployScope::Backend, None) => (DeployScope::Full, last.sha.clone()),
-        (other, _) => (other, last.sha.clone()),
+        (other, None) => (other, last.sha.clone()),
     };
     Some(Deploy {
-        sha: last.sha.clone(),
+        sha: last.sha,
         previous_sha,
         scope,
         at_unix,
