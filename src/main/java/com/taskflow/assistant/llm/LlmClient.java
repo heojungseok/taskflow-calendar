@@ -11,10 +11,12 @@ public class LlmClient {
 
     private final Map<String, LlmProvider> providers;
     private final LlmRoutingProperties routing;
+    private final LlmCallGate gate;
 
-    public LlmClient(List<LlmProvider> providers, LlmRoutingProperties routing) {
+    public LlmClient(List<LlmProvider> providers, LlmRoutingProperties routing, LlmCallGate gate) {
         this.providers = providers.stream().collect(Collectors.toMap(LlmProvider::name, Function.identity()));
         this.routing = routing;
+        this.gate = gate;
         for (LlmFeature feature : LlmFeature.values()) {
             String name = routing.providerFor(feature);
             if (!this.providers.containsKey(name)) {
@@ -24,7 +26,7 @@ public class LlmClient {
     }
 
     public LlmResponse generate(LlmRequest request) {
-        return providerFor(request.feature()).generate(request);
+        return gate.call(request.feature(), () -> providerFor(request.feature()).generate(request));
     }
 
     public String modelId(LlmFeature feature) {

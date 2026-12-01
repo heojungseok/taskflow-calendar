@@ -3,6 +3,7 @@ package com.taskflow.identity.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+import com.taskflow.common.ratelimit.RedisSlidingWindowLog;
 import com.taskflow.observability.TaskFlowMetrics;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,7 +51,7 @@ class DemoIpLimiterRedisTest {
     @BeforeEach
     void setUp() {
         redis.getConnectionFactory().getConnection().serverCommands().flushAll();
-        limiter = new DemoIpLimiter(redis, mock(TaskFlowMetrics.class), 7);
+        limiter = new DemoIpLimiter(new RedisSlidingWindowLog(redis), mock(TaskFlowMetrics.class), 7);
     }
 
     @Test

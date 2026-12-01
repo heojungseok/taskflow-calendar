@@ -6,10 +6,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.taskflow.common.exception.BusinessException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
@@ -55,6 +58,15 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.error.code").value("REQUEST_ERROR"));
     }
 
+    @ParameterizedTest
+    @CsvSource({"LLM_USER_LIMIT, 429", "LLM_BUSY, 503", "RESOURCE_LIMIT, 409", "MUTATION_LIMIT, 429"})
+    @DisplayName("사용 한도 오류 코드는 정해진 HTTP 상태로 답한다")
+    void usageLimitCodesMapToStatus(ErrorCode code, int status) throws Exception {
+        mvc.perform(get("/probe/limit").param("code", code.name()))
+                .andExpect(status().is(status))
+                .andExpect(jsonPath("$.error.code").value(code.getCode()));
+    }
+
     enum Color {
         RED
     }
@@ -72,6 +84,11 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/probe")
         ApiResponse<Void> read(@RequestParam Color color) {
             return ApiResponse.success(null);
+        }
+
+        @GetMapping("/probe/limit")
+        ApiResponse<Void> limit(@RequestParam ErrorCode code) {
+            throw new BusinessException(code);
         }
     }
 }

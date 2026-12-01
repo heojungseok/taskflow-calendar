@@ -18,6 +18,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
     // 추후 확장: provider별 조회
     Optional<User> findByEmailAndProvider(String email, Provider provider);
 
+    @Query("select u.provider from User u where u.id = :id")
+    Optional<Provider> findProviderById(@Param("id") Long id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
     Optional<User> findByIdForUpdate(@Param("id") Long id);

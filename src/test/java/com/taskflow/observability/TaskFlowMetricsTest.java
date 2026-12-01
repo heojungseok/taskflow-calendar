@@ -113,4 +113,24 @@ class TaskFlowMetricsTest {
         assertThat(registry.get("taskflow_demo_sessions_active").gauge().value())
                 .isEqualTo(5);
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"LLM_USER_LIMIT", "LLM_BUSY"})
+    @org.junit.jupiter.api.DisplayName("한도 거절은 실패가 아니라 limited로 세고 지연 시간에 넣지 않는다")
+    void limitRejectionsAreNotFailures(String code) {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        TaskFlowMetrics metrics = new TaskFlowMetrics(registry);
+
+        assertThatThrownBy(() -> metrics.observeLlmCall("weekly_summary", "ollama", () -> {
+                    throw new TaskSearchGenerationException(ErrorCode.valueOf(code), "limited");
+                }))
+                .isInstanceOf(TaskSearchGenerationException.class);
+
+        assertThat(registry.get("taskflow_llm_calls_total")
+                        .tags("outcome", "limited", "error_code", code)
+                        .counter()
+                        .count())
+                .isEqualTo(1.0);
+        assertThat(registry.find("taskflow_llm_calls").timer()).isNull();
+    }
 }

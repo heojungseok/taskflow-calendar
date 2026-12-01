@@ -15,12 +15,45 @@ class LlmClientTest {
             new LlmRequest(LlmFeature.WEEKLY_SUMMARY, "system", "user", Map.of("type", "object"), 0.2, null, null);
 
     @Test
+    @DisplayName("제공자를 부르기 전에 호출 게이트를 거친다")
+    void goesThroughCallGate() {
+        RecordingProvider ollama = new RecordingProvider("ollama");
+        LlmUserQuota quota = org.mockito.Mockito.mock(LlmUserQuota.class);
+        org.mockito.BDDMockito.given(quota.tryConsume(
+                        org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.anyInt(),
+                        org.mockito.ArgumentMatchers.any()))
+                .willReturn(false);
+        LlmLimitProperties limits = LlmLimitProperties.defaults();
+        LlmClient client = new LlmClient(
+                List.of(ollama),
+                new LlmRoutingProperties(Map.of()),
+                new LlmCallGate(
+                        quota,
+                        new LlmConcurrencyLimiter(limits),
+                        limits,
+                        java.time.Clock.systemUTC(),
+                        org.mockito.Mockito.mock(com.taskflow.observability.TaskFlowMetrics.class)));
+        org.springframework.security.core.context.SecurityContextHolder.getContext()
+                .setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        7L, null, List.of()));
+        try {
+            assertThatThrownBy(() -> client.generate(SUMMARY)).isInstanceOf(LlmCallException.class);
+            assertThat(ollama.requests).isEmpty();
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
     @DisplayName("기능별 설정이 고른 제공자로 보낸다")
     void routesByFeature() {
         RecordingProvider other = new RecordingProvider("other");
         RecordingProvider ollama = new RecordingProvider("ollama");
         LlmClient client = new LlmClient(
-                List.of(other, ollama), new LlmRoutingProperties(Map.of(LlmFeature.WEEKLY_SUMMARY, "ollama")));
+                List.of(other, ollama),
+                new LlmRoutingProperties(Map.of(LlmFeature.WEEKLY_SUMMARY, "ollama")),
+                LlmCallGates.unlimited());
 
         LlmResponse response = client.generate(SUMMARY);
 
@@ -33,7 +66,7 @@ class LlmClientTest {
     @DisplayName("설정이 없는 기능은 ollama로 보낸다")
     void defaultsToOllama() {
         RecordingProvider ollama = new RecordingProvider("ollama");
-        LlmClient client = new LlmClient(List.of(ollama), new LlmRoutingProperties(Map.of()));
+        LlmClient client = new LlmClient(List.of(ollama), new LlmRoutingProperties(Map.of()), LlmCallGates.unlimited());
 
         client.generate(SUMMARY);
 
@@ -45,7 +78,8 @@ class LlmClientTest {
     void modelIdFollowsRoute() {
         LlmClient client = new LlmClient(
                 List.of(new RecordingProvider("other"), new RecordingProvider("ollama")),
-                new LlmRoutingProperties(Map.of(LlmFeature.RECOMMENDATION, "other")));
+                new LlmRoutingProperties(Map.of(LlmFeature.RECOMMENDATION, "other")),
+                LlmCallGates.unlimited());
 
         assertThat(client.modelId(LlmFeature.WEEKLY_SUMMARY)).isEqualTo("ollama:ollama-model");
         assertThat(client.modelId(LlmFeature.RECOMMENDATION)).isEqualTo("other:other-model");
@@ -56,7 +90,8 @@ class LlmClientTest {
     void providerNameFollowsRoute() {
         LlmClient client = new LlmClient(
                 List.of(new RecordingProvider("other"), new RecordingProvider("ollama")),
-                new LlmRoutingProperties(Map.of(LlmFeature.RECOMMENDATION, "other")));
+                new LlmRoutingProperties(Map.of(LlmFeature.RECOMMENDATION, "other")),
+                LlmCallGates.unlimited());
 
         assertThat(client.providerName(LlmFeature.WEEKLY_SUMMARY)).isEqualTo("ollama");
         assertThat(client.providerName(LlmFeature.RECOMMENDATION)).isEqualTo("other");
@@ -67,7 +102,8 @@ class LlmClientTest {
     void unknownProviderFailsFast() {
         assertThatThrownBy(() -> new LlmClient(
                         List.of(new RecordingProvider("ollama")),
-                        new LlmRoutingProperties(Map.of(LlmFeature.SEARCH_INTENT, "openai"))))
+                        new LlmRoutingProperties(Map.of(LlmFeature.SEARCH_INTENT, "openai")),
+                        LlmCallGates.unlimited()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("openai");
     }
