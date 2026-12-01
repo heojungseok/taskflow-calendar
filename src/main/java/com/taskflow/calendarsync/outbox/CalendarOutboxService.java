@@ -70,12 +70,18 @@ public class CalendarOutboxService {
         }
 
         // 3. Payload 생성
-        String payload = buildDeletePayload(task);
+        String payload =
+                buildDeletePayload(task.getId(), task.getCalendarEventId(), SecurityContextHelper.getCurrentUserId());
 
         // 5. DELETE 저장
         CalendarOutbox outbox = CalendarOutbox.forDelete(task.getId(), payload);
 
         outboxRepository.save(outbox);
+    }
+
+    @Transactional
+    public void enqueueDeleteOfCreatedEvent(Long taskId, String eventId, Long userId) {
+        outboxRepository.save(CalendarOutbox.forDelete(taskId, buildDeletePayload(taskId, eventId, userId)));
     }
 
     // 3. 상태 변경
@@ -208,20 +214,20 @@ public class CalendarOutboxService {
         }
     }
 
-    private String buildDeletePayload(Task task) {
+    private String buildDeletePayload(Long taskId, String eventId, Long userId) {
         Map<String, Object> payload = new HashMap<>();
         payload.put("version", 1);
-        payload.put("taskId", task.getId());
+        payload.put("taskId", taskId);
         payload.put("opType", "DELETE");
 
         Map<String, Object> event = new HashMap<>();
-        event.put("eventId", task.getCalendarEventId()); // eventId만!
+        event.put("eventId", eventId);
         payload.put("event", event);
 
         // meta는 UPSERT와 동일
         Map<String, Object> meta = new HashMap<>();
         meta.put("requestedAt", LocalDateTime.now(ZoneOffset.UTC).toString());
-        meta.put("requestedByUserId", SecurityContextHelper.getCurrentUserId());
+        meta.put("requestedByUserId", userId);
         payload.put("meta", meta);
 
         try {

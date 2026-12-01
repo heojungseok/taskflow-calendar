@@ -17,18 +17,18 @@ public final class OllamaErrors {
                 return fromStatus(response.getStatusCode().value(), latencyMs);
             }
             if (cause instanceof HttpTimeoutException) {
-                return LlmCallException.of(ErrorCode.LLM_TIMEOUT, "Ollama request timed out", 0, latencyMs);
+                return new LlmCallException(ErrorCode.LLM_TIMEOUT, "Ollama request timed out", 0, latencyMs);
             }
         }
-        return LlmCallException.of(
+        return new LlmCallException(
                 ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE, "Ollama request failed: " + error.getMessage(), 0, latencyMs);
     }
 
     private static LlmCallException fromStatus(int status, long latencyMs) {
         if (status >= 500) {
-            return LlmCallException.of(
+            return new LlmCallException(
                     ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE, "Ollama temporary failure", status, latencyMs);
         }
-        return LlmCallException.of(ErrorCode.LLM_CONFIG_INVALID, "Ollama configuration is invalid", status, latencyMs);
+        return new LlmCallException(ErrorCode.LLM_CONFIG_INVALID, "Ollama configuration is invalid", status, latencyMs);
     }
 }

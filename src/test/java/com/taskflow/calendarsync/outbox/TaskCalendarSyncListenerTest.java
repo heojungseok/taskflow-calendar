@@ -11,6 +11,7 @@ import com.taskflow.planning.task.TaskChangedEvent;
 import com.taskflow.planning.task.TaskChangedEvent.Type;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /** TaskService에 있던 Outbox 적재 조건을 이벤트 리스너로 옮긴 뒤에도 같은지 확인한다. */
 class TaskCalendarSyncListenerTest {
@@ -66,7 +67,7 @@ class TaskCalendarSyncListenerTest {
                 LocalDateTime.of(2026, 10, 10, 9, 0),
                 LocalDateTime.of(2026, 10, 10, 10, 0),
                 calendarSyncEnabled);
-        task.setCalendarEventId(calendarEventId);
+        ReflectionTestUtils.setField(task, "calendarEventId", calendarEventId);
         return task;
     }
 }

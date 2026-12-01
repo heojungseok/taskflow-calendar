@@ -33,6 +33,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class TaskServiceTest {
@@ -100,7 +101,7 @@ class TaskServiceTest {
                 LocalDateTime.of(2026, 3, 27, 10, 0),
                 true);
         setField(task, "id", TASK_ID);
-        task.setCalendarEventId("event-123");
+        ReflectionTestUtils.setField(task, "calendarEventId", "event-123");
     }
 
     @Test

@@ -57,7 +57,12 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
 
     @Modifying
     @Query("update Task t set t.calendarEventId = :eventId"
-            + " where t.id = :id and t.deleted = false and t.project.ownerUserId = :ownerUserId")
+            + " where t.id = :id and t.deleted = false and t.project.ownerUserId = :ownerUserId"
+            + " and t.calendarSyncEnabled = true and t.dueAt is not null")
     int updateCalendarEventIdOwnedBy(
             @Param("id") Long id, @Param("eventId") String eventId, @Param("ownerUserId") Long ownerUserId);
+
+    @Query("select t.calendarEventId from Task t"
+            + " where t.id = :id and t.project.ownerUserId = :ownerUserId and t.calendarEventId is not null")
+    Optional<String> findCalendarEventIdOwnedBy(@Param("id") Long id, @Param("ownerUserId") Long ownerUserId);
 }

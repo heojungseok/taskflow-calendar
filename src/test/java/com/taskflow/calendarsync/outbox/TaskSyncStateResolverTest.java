@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class TaskSyncStateResolverTest {
@@ -159,7 +160,7 @@ class TaskSyncStateResolverTest {
         Task task = Task.createTask(
                 project, title, description, null, null, LocalDateTime.now().plusDays(1), calendarSyncEnabled);
         if (eventId != null) {
-            task.setCalendarEventId(eventId);
+            ReflectionTestUtils.setField(task, "calendarEventId", eventId);
         }
         if (task.getStatus() != TaskStatus.REQUESTED) {
             task.changeStatus(TaskStatus.REQUESTED);
