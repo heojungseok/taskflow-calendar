@@ -65,6 +65,18 @@ function getSummaryErrorPresentation(error: unknown) {
         message: '잠시 후 다시 시도해주세요.',
         tone: 'warning',
       } as const;
+    case 'LLM_USER_LIMIT':
+      return {
+        title: '짧은 시간에 AI 요청이 많았습니다.',
+        message: '조금 기다린 뒤 다시 시도해주세요.',
+        tone: 'warning',
+      } as const;
+    case 'LLM_BUSY':
+      return {
+        title: '지금 AI 요청이 몰려 있습니다.',
+        message: '잠시 후 다시 시도해주세요.',
+        tone: 'warning',
+      } as const;
     case 'LLM_INVALID_RESPONSE':
       return {
         title: '요약 응답 형식이 올바르지 않습니다.',
@@ -158,6 +170,18 @@ function getRecommendationErrorPresentation(error: unknown) {
     case 'LLM_UPSTREAM_TEMPORARY_FAILURE':
       return {
         title: '일시적으로 추천 생성에 실패했습니다.',
+        message: '잠시 후 다시 시도해주세요.',
+        tone: 'warning',
+      } as const;
+    case 'LLM_USER_LIMIT':
+      return {
+        title: '짧은 시간에 AI 요청이 많았습니다.',
+        message: '조금 기다린 뒤 다시 시도해주세요.',
+        tone: 'warning',
+      } as const;
+    case 'LLM_BUSY':
+      return {
+        title: '지금 AI 요청이 몰려 있습니다.',
         message: '잠시 후 다시 시도해주세요.',
         tone: 'warning',
       } as const;
