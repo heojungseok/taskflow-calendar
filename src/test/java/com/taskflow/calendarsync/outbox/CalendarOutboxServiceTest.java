@@ -368,12 +368,14 @@ class CalendarOutboxServiceTest {
         @DisplayName("SecurityContext 없이 받은 userId·eventId로 DELETE를 적재하고, PENDING DELETE가 있어도 건너뛰지 않는다")
         void enqueuesWithoutSecurityContextEvenIfPendingDeleteExists() throws Exception {
             SecurityContextHolder.clearContext();
+            lenient()
+                    .when(outboxRepository.existsByTaskIdAndStatusAndOpType(any(), any(), any()))
+                    .thenReturn(true);
 
             outboxService.enqueueDeleteOfCreatedEvent(1L, "orphan-event", USER_ID);
 
             var captor = org.mockito.ArgumentCaptor.forClass(CalendarOutbox.class);
             verify(outboxRepository).save(captor.capture());
-            verify(outboxRepository, never()).existsByTaskIdAndStatusAndOpType(any(), any(), any());
             CalendarOutbox saved = captor.getValue();
             assertThat(saved.getOpType()).isEqualTo(OutboxOpType.DELETE);
             var payload = objectMapper.readTree(saved.getPayload());

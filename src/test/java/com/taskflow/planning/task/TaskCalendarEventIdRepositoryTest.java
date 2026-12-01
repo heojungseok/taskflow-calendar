@@ -69,6 +69,21 @@ class TaskCalendarEventIdRepositoryTest {
                 .contains("evt-race");
     }
 
+    @Test
+    @DisplayName("그사이 동기화가 꺼진 Task에는 eventId를 저장하지 않는다")
+    void doesNotStoreEventIdWhenSyncDisabledMeanwhile() {
+        User owner =
+                users.save(User.createDemoUser("event-sync-off", Instant.now().plusSeconds(3600)));
+        Task task = syncedTask(owner);
+        Task loaded = tasks.findById(task.getId()).orElseThrow();
+        loaded.update(loaded.getTitle(), null, null, null, loaded.getDueAt(), false);
+        em.flush();
+        em.clear();
+
+        assertThat(tasks.updateCalendarEventIdOwnedBy(task.getId(), "evt-off", owner.getId()))
+                .isZero();
+    }
+
     private Task syncedTask(User owner) {
         Project project = projects.save(Project.of("calendar-event-id", owner.getId()));
         LocalDateTime dueAt = LocalDateTime.of(2026, 12, 2, 18, 0);

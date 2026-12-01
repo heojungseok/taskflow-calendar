@@ -71,8 +71,6 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGeneric(Exception e) {
-        // 스프링 MVC 자체 예외(405, 404, 415, 잘못된 body, 타입 불일치...)는 ErrorResponse를 구현하고
-        // 각자 올바른 상태 코드를 들고 있다. 여기서 걸러내지 않으면 전부 500으로 나간다.
         if (e instanceof ErrorResponse mvcError) {
             log.warn("Request error {}: {}", mvcError.getStatusCode(), e.getMessage());
             return ResponseEntity.status(mvcError.getStatusCode())

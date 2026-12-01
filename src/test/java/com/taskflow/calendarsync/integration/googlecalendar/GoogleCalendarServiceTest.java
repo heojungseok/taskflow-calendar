@@ -1,6 +1,7 @@
 package com.taskflow.calendarsync.integration.googlecalendar;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -74,6 +75,8 @@ class GoogleCalendarServiceTest {
         when(taskRepository.findByIdAndDeletedFalse(TASK_ID)).thenReturn(Optional.of(task));
         when(googleCalendarClient.createEvent(eq(USER_ID), org.mockito.ArgumentMatchers.any()))
                 .thenReturn("new-event-id");
+        when(taskRepository.updateCalendarEventIdOwnedBy(TASK_ID, "new-event-id", USER_ID))
+                .thenReturn(1);
 
         googleCalendarService.handle(outbox);
 
@@ -83,6 +86,7 @@ class GoogleCalendarServiceTest {
 
         assertEquals(startAt, sent.getStartAt());
         assertEquals(dueAt, sent.getEndAt());
+        verify(calendarOutboxService, never()).enqueueDeleteOfCreatedEvent(any(), anyString(), any());
     }
 
     @Test
@@ -189,6 +193,39 @@ class GoogleCalendarServiceTest {
         googleCalendarService.handle(outbox);
 
         verify(googleCalendarClient).deleteEvent(USER_ID, "late-event");
+    }
+
+    @Test
+    @DisplayName("DELETE payload의 eventId와 Task의 최신 eventId가 다르면 둘 다 삭제한다")
+    void handle_delete_whenPayloadEventIdIsStale_deletesBoth() throws Exception {
+        CalendarOutbox outbox = deleteOutbox(TASK_ID);
+
+        when(objectMapper.readValue(eq(outbox.getPayload()), eq(Map.class)))
+                .thenReturn(payloadMap(TASK_ID, USER_ID, "stale-event"));
+        when(taskRepository.findCalendarEventIdOwnedBy(TASK_ID, USER_ID)).thenReturn(Optional.of("fresh-event"));
+
+        googleCalendarService.handle(outbox);
+
+        verify(googleCalendarClient).deleteEvent(USER_ID, "stale-event");
+        verify(googleCalendarClient).deleteEvent(USER_ID, "fresh-event");
+    }
+
+    @Test
+    @DisplayName("UPSERT 시점에 동기화가 꺼진 Task가 eventId를 들고 있으면 그 일정을 삭제한다")
+    void handle_upsert_whenSyncDisabledButEventLinked_deletesEvent() throws Exception {
+        Project project = Project.of("Google Sync", 1L);
+        Task task = Task.createTask(project, "꺼진 동기화", null, null, null, LocalDateTime.of(2026, 3, 29, 18, 0), false);
+        setField(task, "id", TASK_ID);
+        setField(task, "calendarEventId", "linked-event");
+        CalendarOutbox outbox = upsertOutbox(TASK_ID);
+
+        when(objectMapper.readValue(eq(outbox.getPayload()), eq(Map.class))).thenReturn(payloadMap(TASK_ID, USER_ID));
+        when(taskRepository.findByIdAndDeletedFalse(TASK_ID)).thenReturn(Optional.of(task));
+
+        googleCalendarService.handle(outbox);
+
+        verify(googleCalendarClient).deleteEvent(USER_ID, "linked-event");
+        verify(googleCalendarClient, never()).createEvent(eq(USER_ID), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
