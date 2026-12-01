@@ -1,7 +1,8 @@
 package com.taskflow.planning.project;
 
 import com.taskflow.identity.security.SecurityContextHelper;
-import com.taskflow.identity.user.DemoUsageService;
+import com.taskflow.identity.user.UsageLimiter;
+import com.taskflow.identity.user.UsageResource;
 import com.taskflow.planning.project.dto.CreateProjectRequest;
 import com.taskflow.planning.project.dto.ProjectResponse;
 import com.taskflow.planning.project.exception.ProjectNotFoundException;
@@ -16,15 +17,13 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ProjectService {
 
-    private static final int DEMO_PROJECT_LIMIT = 10;
-
     private final ProjectRepository projectRepository;
-    private final DemoUsageService demoUsageService;
+    private final UsageLimiter usageLimiter;
 
     @Transactional
     public ProjectResponse createProject(CreateProjectRequest request) {
         Long userId = SecurityContextHelper.getCurrentUserId();
-        demoUsageService.beforeCreate(userId, () -> projectRepository.countByOwnerUserId(userId), DEMO_PROJECT_LIMIT);
+        usageLimiter.beforeCreate(userId, UsageResource.PROJECT, () -> projectRepository.countByOwnerUserId(userId));
         Project project = Project.of(request.getName(), userId);
         Project savedProject = projectRepository.save(project);
 

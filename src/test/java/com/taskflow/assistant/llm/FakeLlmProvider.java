@@ -26,7 +26,7 @@ public class FakeLlmProvider implements LlmProvider {
     }
 
     public LlmClient client() {
-        return new LlmClient(List.of(this), new LlmRoutingProperties(Map.of()));
+        return new LlmClient(List.of(this), new LlmRoutingProperties(Map.of()), LlmCallGates.unlimited());
     }
 
     public LlmRequest lastRequest() {

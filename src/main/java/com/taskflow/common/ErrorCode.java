@@ -10,8 +10,8 @@ public enum ErrorCode {
     CALENDAR_SYNC_REQUIRES_DUE_AT("CALENDAR_SYNC_REQUIRES_DUE_AT", "Calendar sync requires due date"),
     TASK_STATUS_TRANSITION_NOT_ALLOWED("TASK_STATUS_TRANSITION_NOT_ALLOWED", "Status transition not allowed"),
     DUPLICATE_EMAIL("DUPLICATE_EMAIL", "Duplicate email"),
-    DEMO_RESOURCE_LIMIT("DEMO_RESOURCE_LIMIT", "Demo resource limit reached"),
-    DEMO_MUTATION_LIMIT("DEMO_MUTATION_LIMIT", "Demo mutation limit reached"),
+    RESOURCE_LIMIT("RESOURCE_LIMIT", "Resource limit reached"),
+    MUTATION_LIMIT("MUTATION_LIMIT", "Mutation limit reached"),
     DEMO_CAPACITY_REACHED("DEMO_CAPACITY_REACHED", "Demo capacity reached"),
     DEMO_IP_LIMIT("DEMO_IP_LIMIT", "Demo sessions per IP limit reached"),
 
@@ -28,6 +28,8 @@ public enum ErrorCode {
     LLM_CONFIG_INVALID("LLM_CONFIG_INVALID", "LLM configuration is invalid"),
     LLM_UPSTREAM_TEMPORARY_FAILURE("LLM_UPSTREAM_TEMPORARY_FAILURE", "LLM temporary failure"),
     LLM_TIMEOUT("LLM_TIMEOUT", "LLM request timed out"),
+    LLM_USER_LIMIT("LLM_USER_LIMIT", "LLM call limit reached"),
+    LLM_BUSY("LLM_BUSY", "LLM is busy"),
     LLM_INVALID_RESPONSE("LLM_INVALID_RESPONSE", "LLM response was invalid"),
     WEEKLY_SUMMARY_FORCE_LIVE_DISABLED("WEEKLY_SUMMARY_FORCE_LIVE_DISABLED", "forceLive is disabled"),
 

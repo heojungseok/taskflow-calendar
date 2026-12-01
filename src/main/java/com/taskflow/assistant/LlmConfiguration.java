@@ -1,5 +1,6 @@
 package com.taskflow.assistant;
 
+import com.taskflow.assistant.llm.LlmLimitProperties;
 import com.taskflow.assistant.llm.LlmRoutingProperties;
 import com.taskflow.assistant.llm.OllamaClients;
 import com.taskflow.assistant.llm.OllamaLlmProperties;
@@ -11,7 +12,7 @@ import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.ObjectMapper;
 
 @Configuration
-@EnableConfigurationProperties({LlmRoutingProperties.class, OllamaLlmProperties.class})
+@EnableConfigurationProperties({LlmRoutingProperties.class, LlmLimitProperties.class, OllamaLlmProperties.class})
 class LlmConfiguration {
 
     @Bean

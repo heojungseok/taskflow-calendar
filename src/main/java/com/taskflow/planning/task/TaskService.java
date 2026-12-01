@@ -1,7 +1,9 @@
 package com.taskflow.planning.task;
 
 import com.taskflow.identity.security.SecurityContextHelper;
-import com.taskflow.identity.user.DemoUsageService;
+import com.taskflow.identity.user.Provider;
+import com.taskflow.identity.user.UsageLimiter;
+import com.taskflow.identity.user.UsageResource;
 import com.taskflow.identity.user.User;
 import com.taskflow.identity.user.UserRepository;
 import com.taskflow.identity.user.exception.UserNotFoundException;
@@ -27,12 +29,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class TaskService {
 
-    private static final int DEMO_TASK_LIMIT = 100;
-
     private final TaskRepository taskRepository;
     private final ProjectRepository projectRepository;
     private final UserRepository userRepository;
-    private final DemoUsageService demoUsageService;
+    private final UsageLimiter usageLimiter;
     private final TaskHistoryRepository historyRepository;
     private final TaskSyncStateReader taskSyncStateReader;
     private final ApplicationEventPublisher eventPublisher;
@@ -49,8 +49,8 @@ public class TaskService {
                 .findByIdAndOwnerUserId(projectId, userId)
                 .orElseThrow(() -> new ProjectNotFoundException(projectId));
         // 삭제된 Task도 센다. 지우고 다시 만드는 방식으로 한도를 피하지 못하게 한다.
-        boolean demoUser = demoUsageService.beforeCreate(
-                userId, () -> taskRepository.countByProject_OwnerUserId(userId), DEMO_TASK_LIMIT);
+        Provider provider = usageLimiter.beforeCreate(
+                userId, UsageResource.TASK, () -> taskRepository.countByProject_OwnerUserId(userId));
 
         // 2. Assignee 조회 (있는 경우)
         User assignee = null;
@@ -79,7 +79,7 @@ public class TaskService {
 
         // 6. 저장
         Task savedTask = taskRepository.save(task);
-        if (demoUser) {
+        if (provider == Provider.DEMO) {
             metrics.demoTaskCreated();
         }
 
@@ -107,7 +107,7 @@ public class TaskService {
         Task task = taskRepository
                 .findByIdAndDeletedFalseAndProject_OwnerUserId(taskId, userId)
                 .orElseThrow(() -> new TaskNotFoundException(taskId));
-        demoUsageService.beforeMutation(userId);
+        usageLimiter.beforeMutation(userId);
 
         // 변경 전 스냅샷 저장
         String beforeSnapshot = TaskHistorySnapshot.buildTaskSnapshot(task);
@@ -163,7 +163,7 @@ public class TaskService {
         Task task = taskRepository
                 .findByIdAndDeletedFalseAndProject_OwnerUserId(taskId, userId)
                 .orElseThrow(() -> new TaskNotFoundException(taskId));
-        demoUsageService.beforeMutation(userId);
+        usageLimiter.beforeMutation(userId);
 
         // 2. 상태 전이 검증
         TaskStatus oldStatus = task.getStatus();
@@ -237,7 +237,7 @@ public class TaskService {
         Task task = taskRepository
                 .findByIdAndDeletedFalseAndProject_OwnerUserId(taskId, SecurityContextHelper.getCurrentUserId())
                 .orElseThrow(() -> new TaskNotFoundException(taskId));
-        demoUsageService.beforeMutation(requestedByUserId);
+        usageLimiter.beforeMutation(requestedByUserId);
 
         // 2. 삭제 전 스냅샷 저장 (추가!)
         String beforeSnapshot = TaskHistorySnapshot.buildTaskSnapshot(task);
