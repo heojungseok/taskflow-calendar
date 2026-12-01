@@ -270,6 +270,9 @@ alloy_sha=$(git -C "$repo" rev-parse HEAD)
 
 write_env "$loki_sha" "$loki_sha"
 assert_plan observability "$loki_sha" "$loki_sha" false false "$alloy_sha" "" "$alloy_sha"
+# 관측 설정을 따로 배포한 뒤에는 OBSERVABILITY_GIT_SHA를 기준으로 본다
+printf 'OBSERVABILITY_GIT_SHA=%s\n' "$alloy_sha" >>"$repo/production.env"
+assert_plan none "$loki_sha" "$loki_sha" false false "$alloy_sha" "" "$alloy_sha"
 
 mkdir -p "$repo/deploy/container-stats"
 printf '%s\n' '#!/bin/sh' >"$repo/deploy/container-stats/collect.sh"
@@ -278,10 +281,8 @@ git -C "$repo" commit -qm 'container stats collector'
 container_stats_sha=$(git -C "$repo" rev-parse HEAD)
 
 write_env "$alloy_sha" "$alloy_sha"
-assert_plan observability "$alloy_sha" "$alloy_sha" false false "$container_stats_sha" "" "$container_stats_sha"
-# 관측 설정을 따로 배포한 뒤에는 OBSERVABILITY_GIT_SHA를 기준으로 본다
-printf 'OBSERVABILITY_GIT_SHA=%s\n' "$container_stats_sha" >>"$repo/production.env"
-assert_plan none "$alloy_sha" "$alloy_sha" false false "$container_stats_sha" "" "$container_stats_sha"
+# 호스트에서 바로 실행되는 수집기 스크립트는 full·승인이다
+assert_plan full "$container_stats_sha" "$container_stats_sha" false true "$container_stats_sha" "" "$container_stats_sha"
 
 printf '%s\n' '#!/bin/sh' >"$repo/deploy/container-stats/collect-test.sh"
 git -C "$repo" add deploy/container-stats/collect-test.sh
@@ -308,6 +309,32 @@ git -C "$repo" commit -qm 'docs'
 md_sha=$(git -C "$repo" rev-parse HEAD)
 write_env "$md_base" "$md_base"
 assert_plan none "$md_base" "$md_base" false false "$md_sha"
+
+# 하위 디렉터리의 테스트 이름 파일은 여전히 수집기 변경이다(glob의 *는 /를 넘지 않는다)
+mkdir -p "$repo/deploy/container-stats/sub"
+printf '%s\n' '#!/bin/sh' >"$repo/deploy/container-stats/sub/collect-test.sh"
+git -C "$repo" add deploy/container-stats/sub/collect-test.sh
+git -C "$repo" commit -qm 'nested collector file'
+nested_sha=$(git -C "$repo" rev-parse HEAD)
+write_env "$md_sha" "$md_sha"
+assert_plan full "$nested_sha" "$nested_sha" false true "$nested_sha"
+
+# Grafana provisioning은 운영 env 비밀을 끼워 넣을 수 있어 full·승인이다
+mkdir -p "$repo/deploy/grafana/provisioning/alerting"
+printf '%s\n' 'apiVersion: 1' >"$repo/deploy/grafana/provisioning/alerting/taskflow.yml"
+git -C "$repo" add deploy/grafana/provisioning/alerting/taskflow.yml
+git -C "$repo" commit -qm 'grafana alerting'
+alerting_sha=$(git -C "$repo" rev-parse HEAD)
+write_env "$nested_sha" "$nested_sha"
+assert_plan full "$alerting_sha" "$alerting_sha" false true "$alerting_sha"
+
+# 관측 설정이 다른 범위와 함께 바뀌면 full이다
+printf '%s\n' 'auth_enabled: true' >"$repo/deploy/loki/loki.yml"
+printf '%s\n' 'backend-observability-mix' >"$repo/src/main/java/App.java"
+git -C "$repo" commit -qam 'loki and backend'
+mixed_sha=$(git -C "$repo" rev-parse HEAD)
+write_env "$alerting_sha" "$alerting_sha"
+assert_plan full "$mixed_sha" "$mixed_sha" false true "$mixed_sha" "" "$mixed_sha"
 
 write_env "$base_sha" "$frontend_sha"
 assert_plan backend "$frontend_sha" "$frontend_sha" false false "$frontend_sha"

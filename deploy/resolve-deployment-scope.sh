@@ -140,14 +140,16 @@ if [ "$agent_tracked" = true ] && has_changes "$agent_sha" incident-agent; then
   agent_changed=true
 fi
 
-if has_changes "$observability_sha" \
-    deploy/grafana deploy/prometheus/prometheus.yml deploy/loki deploy/alloy deploy/container-stats \
-    ':(exclude)deploy/container-stats/*-test.sh'; then
+# 승인 없이 배포하는 관측 설정은 내부망에서만 도는 것으로 한정한다. Grafana provisioning은 운영 env 비밀을 끼워 넣을 수 있고
+# Grafana는 외부망에 붙어 있으며, 수집기 스크립트는 호스트에서 바로 실행되므로 full·승인으로 남긴다.
+if has_changes "$observability_sha" deploy/grafana/dashboards deploy/prometheus/prometheus.yml deploy/loki deploy/alloy; then
   observability_changed=true
 fi
 
-if has_changes "$backend_sha" compose.production.yml .env.production.example deploy/postgres/init-roles.sh || \
-    has_changes "$frontend_sha" compose.production.yml .env.production.example deploy/postgres/init-roles.sh; then
+if has_changes "$backend_sha" compose.production.yml .env.production.example deploy/postgres/init-roles.sh deploy/grafana/provisioning \
+      deploy/container-stats ':(glob,exclude)deploy/container-stats/*-test.sh' || \
+    has_changes "$frontend_sha" compose.production.yml .env.production.example deploy/postgres/init-roles.sh deploy/grafana/provisioning \
+      deploy/container-stats ':(glob,exclude)deploy/container-stats/*-test.sh'; then
   full_changed=true
 fi
 
