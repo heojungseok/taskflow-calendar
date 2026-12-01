@@ -85,3 +85,20 @@ jobs:
       - run: sh -n deploy/postgres/init-roles.sh deploy/resolve-deployment-scope.sh deploy/resolve-deployment-scope-test.sh deploy/verify-compose-boundary.sh deploy/verify-runtime-privileges.sh deploy/verify-redis-resilience.sh deploy/verify-public-boundary.sh deploy/verify-public-boundary-test.sh
       - run: sh deploy/resolve-deployment-scope-test.sh
       - run: sh deploy/verify-public-boundary-test.sh
+
+  # 비밀값이 커밋에 들어오면 머지 전에 막는다. push·PR에 새로 들어온 커밋을 검사한다.
+  # 수동 실행은 전체 이력을 검사하고 같은 concurrency 그룹의 push 실행을 취소할 수 있어 건너뛴다.
+  secret-scan:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
