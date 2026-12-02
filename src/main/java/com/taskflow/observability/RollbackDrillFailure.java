@@ -19,11 +19,14 @@ class RollbackDrillFailure {
 
     @EventListener(ApplicationReadyEvent.class)
     void start() {
-        long firstDelayMinutes = Files.exists(MARKER) ? 1 : 16;
-        try {
-            Files.createFile(MARKER);
-        } catch (IOException e) {
-            log.warn("rollback drill: marker file not written", e);
+        boolean restarted = Files.exists(MARKER);
+        long firstDelayMinutes = restarted ? 6 : 16;
+        if (!restarted) {
+            try {
+                Files.createFile(MARKER);
+            } catch (IOException e) {
+                log.warn("rollback drill: marker file not written", e);
+            }
         }
         Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().factory())
                 .scheduleWithFixedDelay(
