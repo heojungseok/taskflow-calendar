@@ -164,6 +164,9 @@ pub(crate) fn render(notice: &Notice, grafana_url: Option<&str>) -> Message {
         Notice::ManualOnly { incident, reason } => {
             plain(format!("**수동 조치 필요 #{incident}** {}", safe(reason)))
         }
+        Notice::NoOpenProposal { incident } => plain(format!(
+            "**승인을 처리하지 않았다 #{incident}** 열린 제안이 없다. 만료됐거나 이미 처리됐다"
+        )),
         Notice::LimitExceeded(alerts) => plain(format!(
             "알림 {}건이 하루 분석 한도를 넘어 분석하지 않았다",
             alerts.len()

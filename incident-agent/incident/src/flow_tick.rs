@@ -1,13 +1,27 @@
 use rusqlite::Connection;
 
 use crate::error::Res;
-use crate::flow_alerts::restart_wait_end;
+use crate::flow_alerts::{recurrence, restart_wait_end};
 use crate::{Command, Notice, ProposedAction, Settings};
 use crate::{incident_store, proposal_store};
+
+const UNSETTLED_AFTER_RESTART_SECS: u64 = 600;
 
 pub(crate) fn tick(conn: &Connection, settings: &Settings, now: u64) -> Res<Vec<Command>> {
     let mut commands = expire(conn, settings, now)?;
     commands.extend(propose_restarts(conn, settings, now)?);
+    commands.extend(propose_rollbacks(conn, settings, now)?);
+    Ok(commands)
+}
+
+fn propose_rollbacks(conn: &Connection, settings: &Settings, now: u64) -> Res<Vec<Command>> {
+    let mut commands = Vec::new();
+    let restarted_by = now.saturating_sub(UNSETTLED_AFTER_RESTART_SECS);
+    let restarted_since = now.saturating_sub(settings.recurrence_window_secs);
+    let window = (restarted_since, restarted_by);
+    for incident in incident_store::unsettled_after_restart(conn, window)? {
+        commands.extend(recurrence(conn, settings, incident, now)?);
+    }
     Ok(commands)
 }
 

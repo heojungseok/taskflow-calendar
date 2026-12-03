@@ -240,3 +240,84 @@ fn a_failed_or_stopped_liveness_restart_leaves_the_restart_proposal_open() {
         assert_eq!(written(&approved).len(), 1);
     }
 }
+
+fn restarted_incident(deploy_scope: Option<DeployScope>) -> (incident::Incidents, u64) {
+    let mut incidents = incidents();
+    let incident = open_backend(
+        &mut incidents,
+        true,
+        deploy_scope.and_then(|s| deploy(s, T0 - 3_600)),
+    );
+    let restarted_at = restart_executed(&mut incidents, incident);
+    (incidents, restarted_at)
+}
+
+#[test]
+fn alert_still_firing_ten_minutes_after_restart_proposes_rollback() {
+    let (mut incidents, restarted_at) = restarted_incident(Some(DeployScope::Backend));
+
+    let early = incidents.handle(Event::Tick, restarted_at + 599).unwrap();
+    let due = incidents.handle(Event::Tick, restarted_at + 600).unwrap();
+
+    assert_eq!(rollback_target(&early), None);
+    assert_eq!(rollback_target(&due).as_deref(), Some(PREVIOUS));
+}
+
+#[test]
+fn alert_resolved_before_ten_minutes_after_restart_gets_no_rollback() {
+    let (mut incidents, restarted_at) = restarted_incident(Some(DeployScope::Backend));
+    incidents
+        .handle(
+            Event::AlertsResolved(vec![alert("backend", T0)]),
+            restarted_at + 300,
+        )
+        .unwrap();
+
+    let tick = incidents.handle(Event::Tick, restarted_at + 700).unwrap();
+
+    assert_eq!(rollback_target(&tick), None);
+}
+
+#[test]
+fn unsettled_alert_after_restart_proposes_rollback_only_once() {
+    let (mut incidents, restarted_at) = restarted_incident(Some(DeployScope::Backend));
+
+    let first = incidents.handle(Event::Tick, restarted_at + 600).unwrap();
+    let second = incidents.handle(Event::Tick, restarted_at + 660).unwrap();
+
+    assert!(rollback_target(&first).is_some());
+    assert_eq!(rollback_target(&second), None);
+}
+
+#[test]
+fn unsettled_alert_after_restart_without_a_recent_deploy_gets_a_manual_notice() {
+    let (mut incidents, restarted_at) = restarted_incident(None);
+
+    let tick = incidents.handle(Event::Tick, restarted_at + 600).unwrap();
+
+    assert_eq!(rollback_target(&tick), None);
+    assert!(
+        tick.iter()
+            .any(|c| matches!(c, Command::Post(Notice::ManualOnly { .. })))
+    );
+}
+
+#[test]
+fn alert_unsettled_long_after_the_recurrence_window_gets_no_rollback_or_notice() {
+    let (mut incidents, restarted_at) = restarted_incident(Some(DeployScope::Backend));
+
+    let tick = incidents.handle(Event::Tick, restarted_at + 1_801).unwrap();
+
+    assert!(tick.is_empty());
+}
+
+#[test]
+fn restart_recurrence_without_a_recent_deploy_gets_a_manual_notice() {
+    let commands = recurs(None, 0, T0 + 990 + 600);
+
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::Post(Notice::ManualOnly { .. })))
+    );
+}

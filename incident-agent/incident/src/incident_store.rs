@@ -123,6 +123,23 @@ pub(crate) fn mark_recurrence_handled(conn: &Connection, id: u64) -> Res<()> {
     Ok(())
 }
 
+pub(crate) fn unsettled_after_restart(
+    conn: &Connection,
+    restarted_between: (u64, u64),
+) -> Res<Vec<u64>> {
+    let mut statement = conn.prepare(
+        "SELECT i.id FROM incidents i JOIN alerts a ON a.incident = i.id \
+         WHERE i.restart_executed_at BETWEEN ?1 AND ?2 AND i.recurrence_handled = 0 \
+         GROUP BY i.id \
+         HAVING SUM(a.resolved = 0) > 0 ORDER BY i.id",
+    )?;
+    let rows = statement.query_map(
+        [db(restarted_between.0)?, db(restarted_between.1)?],
+        |row| col(row, 0),
+    )?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 pub(crate) fn restart_candidates(conn: &Connection) -> Res<Vec<Candidate>> {
     let mut statement = conn.prepare(
         "SELECT i.id, MIN(a.received_at), MIN(a.starts_at) FROM incidents i \
