@@ -78,6 +78,18 @@ impl Row {
     fn backend_image(&self) -> bool {
         matches!(self.scope.as_str(), "backend" | "full")
     }
+
+    fn in_progress(&self) -> bool {
+        matches!(
+            self.status.as_str(),
+            "deployment-running"
+                | "retry-runtime"
+                | "approval-running"
+                | "pending-approval"
+                | "deployment-failed"
+                | "approval-failed"
+        )
+    }
 }
 
 impl Journal {
@@ -131,19 +143,20 @@ impl Journal {
 }
 
 fn previous_deploy(earlier: &[&Row], observed: &GitSha) -> Option<GitSha> {
-    let mut rows = earlier.iter().rev().skip_while(|row| {
-        row.sha == *observed
-            && matches!(
-                row.status.as_str(),
-                "deployment-running"
-                    | "retry-runtime"
-                    | "approval-running"
-                    | "pending-approval"
-                    | "deployment-failed"
-                    | "approval-failed"
-            )
-    });
-    let found = rows.next()?;
-    let deployable = found.status == "success" && found.backend_image();
-    (deployable && found.sha != *observed).then(|| found.sha.clone())
+    let mut reverted: Vec<&GitSha> = Vec::new();
+    for row in earlier.iter().rev() {
+        if row.status == "rolled-back" {
+            reverted.push(&row.sha);
+            continue;
+        }
+        let skipped = row.status == "reconciled"
+            || reverted.contains(&&row.sha)
+            || (row.sha == *observed && row.in_progress());
+        if skipped {
+            continue;
+        }
+        let deployable = row.status == "success" && row.backend_image();
+        return (deployable && row.sha != *observed).then(|| row.sha.clone());
+    }
+    None
 }

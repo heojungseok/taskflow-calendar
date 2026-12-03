@@ -20,7 +20,9 @@ pub(crate) fn approval_requested(
             "approval_ignored",
             "no open proposal for this incident, action and button time",
         )?;
-        return Ok(Vec::new());
+        return Ok(vec![Command::Post(Notice::NoOpenProposal {
+            incident: approval.incident,
+        })]);
     };
     let approved = match pending.approve(approval, &settings.owner, now) {
         Ok(approved) => approved,

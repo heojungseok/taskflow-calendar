@@ -235,3 +235,48 @@ fn failed_restart_is_not_retried_and_is_handed_to_a_human() {
     );
     assert!(written(&retry).is_empty());
 }
+
+#[test]
+fn approval_without_an_open_proposal_tells_the_owner_nothing_is_open() {
+    let mut resolved = incidents();
+    let (incident, issued) = proposed(&mut resolved);
+    resolved
+        .handle(
+            Event::AlertsResolved(vec![alert("backend", T0)]),
+            issued + 5,
+        )
+        .unwrap();
+
+    let commands = approve(&mut resolved, incident, OWNER, issued, issued + 10);
+
+    assert!(written(&commands).is_empty());
+    assert!(commands.iter().any(|c| matches!(
+        c,
+        Command::Post(Notice::NoOpenProposal { incident: i }) if *i == incident
+    )));
+}
+
+#[test]
+fn approval_with_a_wrong_code_does_not_claim_the_proposal_is_gone() {
+    let mut incidents = incidents();
+    let (incident, issued) = proposed(&mut incidents);
+
+    let commands = incidents
+        .handle(
+            approval(
+                incident,
+                ProposedAction::RestartBackend,
+                OWNER,
+                "000000",
+                issued,
+            ),
+            issued + 10,
+        )
+        .unwrap();
+
+    assert!(
+        !commands
+            .iter()
+            .any(|c| matches!(c, Command::Post(Notice::NoOpenProposal { .. })))
+    );
+}

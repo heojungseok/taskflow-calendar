@@ -59,7 +59,7 @@ fn admit(conn: &Connection, settings: &Settings, fresh: Vec<Alert>, now: u64) ->
     })
 }
 
-fn recurrence(
+pub(crate) fn recurrence(
     conn: &Connection,
     settings: &Settings,
     incident: u64,
@@ -68,17 +68,23 @@ fn recurrence(
     let Some(stored) = incident_store::load(conn, incident)? else {
         return Ok(Vec::new());
     };
-    let Some(deploy) = stored.deploy else {
-        return Ok(Vec::new());
-    };
-    let recent = now.saturating_sub(deploy.at_unix) <= settings.rollback_window_secs;
-    if stored.recurrence_handled || !recent {
+    if stored.recurrence_handled {
         return Ok(Vec::new());
     }
     incident_store::mark_recurrence_handled(conn, incident)?;
-    Ok(vec![Command::Post(deploy_notice(
-        conn, settings, incident, &deploy, now,
-    )?)])
+    let recent_deploy = stored
+        .deploy
+        .filter(|deploy| now.saturating_sub(deploy.at_unix) <= settings.rollback_window_secs);
+    let notice = match recent_deploy {
+        Some(deploy) => deploy_notice(conn, settings, incident, &deploy, now)?,
+        None => Notice::ManualOnly {
+            incident,
+            reason:
+                "재시작 뒤에도 알림이 이어지는데 되돌릴 최근 배포가 없어 사람이 직접 처리해야 한다"
+                    .to_owned(),
+        },
+    };
+    Ok(vec![Command::Post(notice)])
 }
 
 fn deploy_notice(

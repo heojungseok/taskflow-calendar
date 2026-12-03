@@ -261,3 +261,36 @@ fn 같은_sha가_실패한_뒤_재시도로_관찰을_통과해도_직전_배포
     ];
     assert_eq!(target(&reapproved).as_deref(), Some(A));
 }
+
+#[test]
+fn 두_backend_배포_사이의_no_change_행은_대상을_지우지_않는다() {
+    let rows = with_before(
+        &[(A, "success", "backend"), (C, "no-change", "none")],
+        &RELEASE,
+    );
+    assert_eq!(target(&rows).as_deref(), Some(A));
+}
+
+#[test]
+fn 두_backend_배포_사이의_reconciled_행은_대상을_지우지_않는다() {
+    let rows = with_before(
+        &[(A, "success", "backend"), (C, "reconciled", "backend")],
+        &RELEASE,
+    );
+    assert_eq!(target(&rows).as_deref(), Some(A));
+}
+
+#[test]
+fn 되돌려진_배포_뒤의_새_배포는_되돌려져_돌던_이전_이미지를_대상으로_한다() {
+    let rows = with_before(
+        &[
+            (A, "success", "backend"),
+            (C, "deployment-running", "backend"),
+            (C, "observing", "backend"),
+            (C, "rolled-back", "backend"),
+            (C, "reconciled", "backend"),
+        ],
+        &RELEASE,
+    );
+    assert_eq!(target(&rows).as_deref(), Some(A));
+}

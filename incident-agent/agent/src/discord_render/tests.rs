@@ -284,3 +284,11 @@ fn 자동_재시작_알림은_liveness_실패와_결과를_말하고_버튼이_�
         assert!(message.buttons.is_empty());
     }
 }
+
+#[test]
+fn 열린_제안이_없는_승인은_사건_번호와_이유를_알린다() {
+    let message = render(&Notice::NoOpenProposal { incident: 9 }, None);
+    assert!(message.text.contains("#9"));
+    assert!(message.text.contains("열린 제안이 없다"));
+    assert!(message.buttons.is_empty());
+}

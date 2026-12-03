@@ -92,6 +92,9 @@ pub enum Notice {
     AutoRestart {
         outcome: Outcome,
     },
+    NoOpenProposal {
+        incident: u64,
+    },
 }
 
 #[derive(Debug, Clone)]
