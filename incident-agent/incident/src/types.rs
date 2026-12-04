@@ -6,6 +6,7 @@ pub struct Settings {
     pub owner: DiscordUserId,
     pub daily_limit: u32,
     pub restart_after_secs: u64,
+    pub burst_restart_after_secs: u64,
     pub button_ttl_secs: u64,
     pub rollback_window_secs: u64,
     pub recurrence_window_secs: u64,

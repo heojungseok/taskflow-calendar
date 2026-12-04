@@ -74,15 +74,21 @@ CREATE TABLE events(
 PRAGMA user_version = 1;
 COMMIT;";
 
+const NATURES: &str = "CREATE TABLE IF NOT EXISTS incident_natures(\
+    incident INTEGER PRIMARY KEY REFERENCES incidents(id),\
+    nature TEXT NOT NULL\
+);";
+
 pub(crate) fn prepare(conn: &Connection) -> Res<()> {
     conn.busy_timeout(Duration::from_secs(5))?;
     conn.pragma_update(None, "foreign_keys", true)?;
     let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     match version {
-        0 => Ok(conn.execute_batch(SCHEMA)?),
-        SCHEMA_VERSION => Ok(()),
-        other => Err(Fail::Schema(other)),
+        0 => conn.execute_batch(SCHEMA)?,
+        SCHEMA_VERSION => {}
+        other => return Err(Fail::Schema(other)),
     }
+    Ok(conn.execute_batch(NATURES)?)
 }
 
 pub(crate) fn db(value: u64) -> Res<i64> {

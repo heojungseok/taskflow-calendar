@@ -149,6 +149,7 @@ pub(crate) fn analyzed(
                 deploy: last_deploy.as_ref(),
             },
         )?;
+        incident_store::set_nature(conn, incident, report.nature)?;
         for alert in members {
             alerts_store::attach(conn, batch, alert, incident)?;
         }

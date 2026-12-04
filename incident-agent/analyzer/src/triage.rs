@@ -9,6 +9,7 @@ use crate::model::{
     Alert, Analysis, Evidence, Knowledge, Missing, Report, Service, SkipReason, Suspect, Trail,
     Window,
 };
+use crate::nature::nature_of;
 use crate::new_error::{can_judge_new, error_suspects};
 use crate::ports::{Clock, EvidenceSource, Model};
 use crate::prompt::{self, Prompt};
@@ -58,6 +59,7 @@ fn report_for(
         },
         analysis,
         known_incident,
+        nature: nature_of(&collected),
         suspects,
         missing: collected.missing,
         alerts,

@@ -292,3 +292,33 @@ fn 열린_제안이_없는_승인은_사건_번호와_이유를_알린다() {
     assert!(message.text.contains("열린 제안이 없다"));
     assert!(message.buttons.is_empty());
 }
+
+fn incident_text(nature: analyzer::Nature) -> String {
+    let mut report = bare_report();
+    report.nature = nature;
+    render(
+        &Notice::Incident {
+            incident: 1,
+            report,
+        },
+        None,
+    )
+    .text
+}
+
+#[test]
+fn 사건_메시지마다_장애_성격을_보인다() {
+    assert!(incident_text(analyzer::Nature::Burst).contains("장애 성격: 폭발형"));
+    assert!(incident_text(analyzer::Nature::Unknown).contains("장애 성격: 모름"));
+}
+
+#[test]
+fn 주기형은_재시작_대신_고칠_거리로_남긴다고_안내한다() {
+    let text = incident_text(analyzer::Nature::Periodic);
+
+    assert!(text.contains("장애 성격: 주기형"), "{text}");
+    assert!(
+        text.contains("재시작으로 나아질 가능성이 낮아 고칠 거리로 남깁니다"),
+        "{text}"
+    );
+}

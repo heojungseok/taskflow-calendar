@@ -76,6 +76,14 @@ pub struct Report {
     pub suspects: Vec<Suspect>,
     pub missing: Vec<Missing>,
     pub analysis: Analysis,
+    pub nature: Nature,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nature {
+    Burst,
+    Periodic,
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

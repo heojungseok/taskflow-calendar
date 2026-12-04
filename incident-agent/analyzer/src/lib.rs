@@ -11,6 +11,7 @@ mod logline;
 mod mask;
 mod metric;
 mod model;
+mod nature;
 mod new_error;
 mod ports;
 mod prompt;
@@ -22,8 +23,8 @@ pub use fingerprint::{LogPattern, log_pattern};
 pub use knowledge_file::{IssueKind, KnowledgeIssue, load_knowledge};
 pub use model::{
     Alert, Analysis, Commit, Confidence, ErrorGroup, Evidence, Guess, Knowledge, KnownIncident,
-    KnownMatch, LogLine, MetricSeries, Missing, Report, Requests, SeenPattern, Service, SkipReason,
-    Suspect, Trail, Window,
+    KnownMatch, LogLine, MetricSeries, Missing, Nature, Report, Requests, SeenPattern, Service,
+    SkipReason, Suspect, Trail, Window,
 };
 pub use ports::{Clock, EvidenceError, EvidenceSource, Model, ModelError};
 pub use triage::triage;

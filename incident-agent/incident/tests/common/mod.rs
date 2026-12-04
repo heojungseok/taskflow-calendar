@@ -84,6 +84,7 @@ pub fn settings() -> Settings {
         owner: DiscordUserId::try_from(OWNER.to_owned()).unwrap(),
         daily_limit: 20,
         restart_after_secs: 900,
+        burst_restart_after_secs: 300,
         button_ttl_secs: 600,
         rollback_window_secs: 86_400,
         recurrence_window_secs: 1_800,

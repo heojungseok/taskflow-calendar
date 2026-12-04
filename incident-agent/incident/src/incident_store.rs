@@ -1,3 +1,4 @@
+use analyzer::Nature;
 use contract::GitSha;
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -26,6 +27,31 @@ pub(crate) struct Candidate {
     pub(crate) id: u64,
     pub(crate) first_seen_at: u64,
     pub(crate) earliest_start: u64,
+    pub(crate) nature: Nature,
+}
+
+fn nature_text(nature: Nature) -> &'static str {
+    match nature {
+        Nature::Burst => "burst",
+        Nature::Periodic => "periodic",
+        Nature::Unknown => "unknown",
+    }
+}
+
+fn nature_parse(text: Option<&str>) -> Nature {
+    match text {
+        Some("burst") => Nature::Burst,
+        Some("periodic") => Nature::Periodic,
+        _ => Nature::Unknown,
+    }
+}
+
+pub(crate) fn set_nature(conn: &Connection, id: u64, nature: Nature) -> Res<()> {
+    conn.execute(
+        "INSERT INTO incident_natures(incident, nature) VALUES (?1, ?2)",
+        params![db(id)?, nature_text(nature)],
+    )?;
+    Ok(())
 }
 
 fn scope_text(scope: DeployScope) -> &'static str {
@@ -142,8 +168,9 @@ pub(crate) fn unsettled_after_restart(
 
 pub(crate) fn restart_candidates(conn: &Connection) -> Res<Vec<Candidate>> {
     let mut statement = conn.prepare(
-        "SELECT i.id, MIN(a.received_at), MIN(a.starts_at) FROM incidents i \
-         JOIN alerts a ON a.incident = i.id WHERE i.grounded = 1 GROUP BY i.id \
+        "SELECT i.id, MIN(a.received_at), MIN(a.starts_at), n.nature FROM incidents i \
+         JOIN alerts a ON a.incident = i.id \
+         LEFT JOIN incident_natures n ON n.incident = i.id WHERE i.grounded = 1 GROUP BY i.id \
          HAVING SUM(a.resolved = 0) > 0 \
          AND SUM(a.service IN ('backend', 'postgres', 'redis', 'nginx')) > 0 ORDER BY i.id",
     )?;
@@ -152,6 +179,7 @@ pub(crate) fn restart_candidates(conn: &Connection) -> Res<Vec<Candidate>> {
             id: col(row, 0)?,
             first_seen_at: col(row, 1)?,
             earliest_start: col_opt(row, 2)?.unwrap_or(0),
+            nature: nature_parse(row.get::<_, Option<String>>(3)?.as_deref()),
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
