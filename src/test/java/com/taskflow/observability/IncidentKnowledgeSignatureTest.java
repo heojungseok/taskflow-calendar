@@ -47,7 +47,7 @@ class IncidentKnowledgeSignatureTest {
         String printed = syslogLayout().doLayout(errorEvent(className));
         String source = Files.readString(Path.of("src/main/java", className.replace('.', '/') + ".java"));
 
-        assertThat(printed).startsWith("backend: ERROR " + signature.group(1) + " : ");
+        assertThat(printed).startsWith("backend: ERROR scheduling-1/" + signature.group(1) + " : ");
         assertThat(source).contains(signature.group(2).replace("#", "{}"));
     }
 
@@ -60,6 +60,7 @@ class IncidentKnowledgeSignatureTest {
         LoggingEvent event = new LoggingEvent(
                 LoggingEvent.class.getName(), context.getLogger(loggerName), Level.ERROR, "message", null, null);
         event.setMDCPropertyMap(Map.of());
+        event.setThreadName("scheduling-1");
         return event;
     }
 }
