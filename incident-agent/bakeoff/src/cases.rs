@@ -4,7 +4,7 @@ use std::path::Path;
 use analyzer::{Commit, Evidence, LogLine, MetricSeries, Service};
 use serde::Deserialize;
 
-use crate::scenarios::{Scenario, SuspectAnswer};
+use crate::scenarios::{Scenario, SuspectAnswer, seen_in_a_day};
 use crate::score::Expect;
 
 pub(crate) const CASES_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/cases");
@@ -78,7 +78,13 @@ fn parse(file_name: &str, json: &str) -> Result<Scenario, String> {
         serde_json::from_str(json).map_err(|error| format!("{file_name}: {error}"))?;
     let evidence = Evidence {
         logs: case.logs.into_iter().map(log_line).collect(),
-        baseline_logs: case.baseline_logs.into_iter().map(log_line).collect(),
+        patterns: seen_in_a_day(
+            &case
+                .baseline_logs
+                .into_iter()
+                .map(log_line)
+                .collect::<Vec<_>>(),
+        ),
         commits: case
             .commits
             .into_iter()
@@ -97,6 +103,7 @@ fn parse(file_name: &str, json: &str) -> Result<Scenario, String> {
                 points: m.points,
             })
             .collect(),
+        requests: None,
         missing: Vec::new(),
     };
     let (expect, suspect, known_gap) = match case.answer {
@@ -231,11 +238,6 @@ mod tests {
                 "alert_at - 900",
             ),
             (
-                include_str!("../../agent/src/evidence.rs"),
-                "BASELINE_LOG_SECS: u64 = 24 * 3600;",
-                "from - 86400",
-            ),
-            (
                 include_str!("../../agent/src/prometheus.rs"),
                 "BASELINE_SECS: u64 = 3600;",
                 "from - 3600",
@@ -247,7 +249,7 @@ mod tests {
             ),
             (
                 include_str!("../../agent/src/loki.rs"),
-                "MAX_LINES: u32 = 5000;",
+                "MAX_LINES: usize = 5000;",
                 "5000",
             ),
         ];

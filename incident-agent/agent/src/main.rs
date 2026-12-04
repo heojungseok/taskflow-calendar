@@ -16,6 +16,7 @@ mod http;
 mod journal;
 mod loki;
 mod metrics;
+mod patterns;
 mod prometheus;
 mod requests;
 mod results;
@@ -36,7 +37,7 @@ use std::time::Duration;
 
 use tokio::signal::unix::{SignalKind, signal};
 
-use analyzer::load_knowledge;
+use analyzer::{Clock, load_knowledge};
 use incident::{Event, Incidents};
 use ollama::Ollama;
 
@@ -51,6 +52,7 @@ use crate::telemetry::{Telemetry, Timed};
 const TICK_INTERVAL: Duration = Duration::from_secs(60);
 const MODEL_TIMEOUT: Duration = Duration::from_secs(90);
 const GITHUB_API: &str = "https://api.github.com";
+const PATTERNS_FILE: &str = "patterns.sqlite3";
 
 fn sources(config: &Config) -> Sources {
     let github = config.github_repo.clone().map(|repo| Github {
@@ -61,6 +63,7 @@ fn sources(config: &Config) -> Sources {
         config.loki_url.clone(),
         config.prometheus_url.clone(),
         github,
+        config.db_path.with_file_name(PATTERNS_FILE),
     )
 }
 
@@ -78,6 +81,7 @@ fn start_core(
         .map_err(|error| format!("incident store: {error}"))?;
     let (job_tx, job_rx) = mpsc::channel();
     let sources = sources(config);
+    let filling = sources.clone();
     let analyst = Analyst {
         knowledge,
         evidence_for: move |deploy| sources.for_batch(deploy),
@@ -87,8 +91,12 @@ fn start_core(
         ),
         clock: SystemClock,
         deploy_journal: config.deploy_journal.clone(),
+        patterns_path: config.db_path.with_file_name(PATTERNS_FILE),
     };
-    thread::spawn(move || analysis::run(&analyst, job_rx, event_tx));
+    thread::spawn(move || {
+        filling.fill_patterns(SystemClock.now_unix());
+        analysis::run(&analyst, job_rx, event_tx);
+    });
     let core = Core {
         incidents,
         chat,

@@ -18,6 +18,7 @@ dependencies = [
  "incident",
  "journal",
  "ollama",
+ "rusqlite",
  "serde",
  "serde_json",
  "serenity",

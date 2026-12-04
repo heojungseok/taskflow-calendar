@@ -83,6 +83,7 @@ fn picked_fingerprints(suspects: &[Suspect]) -> Vec<String> {
                 first,
                 most_frequent,
             } => Some([Some(first), most_frequent.as_ref()]),
+            Suspect::IncreasedError { group, .. } => Some([Some(group), None]),
             _ => None,
         })
         .flatten()

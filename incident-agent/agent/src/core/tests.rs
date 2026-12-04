@@ -105,6 +105,7 @@ fn rig() -> Rig {
         model: GatedModel(gate.clone()),
         clock: clock.clone(),
         deploy_journal: dir.path().join("journal.tsv"),
+        patterns_path: dir.path().join("patterns.sqlite3"),
     };
     thread::spawn(move || analysis::run(&analyst, job_rx, event_tx));
     let core = Core {

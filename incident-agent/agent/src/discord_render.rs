@@ -36,7 +36,9 @@ fn plain(text: String) -> Message {
 
 fn first_trace_id(report: &Report) -> Option<&str> {
     report.suspects.iter().find_map(|suspect| match suspect {
-        Suspect::NewError { first, .. } => first.trace_ids.first().map(String::as_str),
+        Suspect::NewError { first: group, .. } | Suspect::IncreasedError { group, .. } => {
+            group.trace_ids.first().map(String::as_str)
+        }
         _ => None,
     })
 }

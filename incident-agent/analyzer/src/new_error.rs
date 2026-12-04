@@ -1,8 +1,9 @@
 use std::cmp::Reverse;
 
 use crate::fingerprint::fingerprint;
+use crate::increase::increased_error;
 use crate::logline::request_trace_id;
-use crate::model::{ErrorGroup, Evidence, LogLine, Missing, Suspect};
+use crate::model::{ErrorGroup, Evidence, LogLine, Missing, Suspect, Window};
 
 const MAX_TRACE_IDS: usize = 3;
 
@@ -13,11 +14,21 @@ pub(crate) fn can_judge_new(evidence: &Evidence) -> bool {
         .any(|gap| matches!(gap, Missing::Logs | Missing::Baseline))
 }
 
-pub(crate) fn new_error_suspect(evidence: &Evidence) -> Option<Suspect> {
-    let baseline: Vec<String> = fingerprints(&evidence.baseline_logs)
-        .map(|(text, ..)| text)
-        .collect();
-    let groups = group_new(&evidence.logs, &baseline);
+pub(crate) fn error_suspects(evidence: &Evidence, window: &Window) -> Vec<Suspect> {
+    let (seen, new): (Vec<ErrorGroup>, Vec<ErrorGroup>) =
+        group_errors(&evidence.logs).into_iter().partition(|group| {
+            evidence
+                .patterns
+                .iter()
+                .any(|seen| seen.fingerprint == group.fingerprint)
+        });
+    new_error_suspect(&new)
+        .into_iter()
+        .chain(increased_error(seen, evidence, window))
+        .collect()
+}
+
+fn new_error_suspect(groups: &[ErrorGroup]) -> Option<Suspect> {
     let first = groups
         .iter()
         .min_by_key(|g| (g.first_seen_unix, Reverse(g.count)))?;
@@ -31,12 +42,9 @@ pub(crate) fn new_error_suspect(evidence: &Evidence) -> Option<Suspect> {
     })
 }
 
-fn group_new(logs: &[LogLine], baseline: &[String]) -> Vec<ErrorGroup> {
+fn group_errors(logs: &[LogLine]) -> Vec<ErrorGroup> {
     let mut groups: Vec<ErrorGroup> = Vec::new();
     for (text, logger, at_unix, trace_id) in fingerprints(logs) {
-        if baseline.contains(&text) {
-            continue;
-        }
         match groups.iter_mut().find(|g| g.fingerprint == text) {
             Some(group) => {
                 group.count += 1;

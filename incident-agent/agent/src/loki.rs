@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use crate::http::{Failure, Http};
 
-const MAX_LINES: u32 = 5000;
+pub(crate) const MAX_LINES: usize = 5000;
 const GATEWAY: &str = "gateway";
 
 #[derive(Deserialize)]
@@ -22,12 +22,6 @@ struct Data {
 struct Stream {
     stream: std::collections::HashMap<String, String>,
     values: Vec<(String, String)>,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum Direction {
-    Forward,
-    Backward,
 }
 
 pub(crate) fn parse_streams(body: &str) -> Option<Vec<LogLine>> {
@@ -73,22 +67,46 @@ pub(crate) fn fetch(
     base: &str,
     services: &[Service],
     (from_unix, to_unix): (u64, u64),
-    direction: Direction,
 ) -> Result<Vec<LogLine>, Failure> {
     let nanos = |secs: u64| (u128::from(secs) * 1_000_000_000).to_string();
-    let direction = match direction {
-        Direction::Forward => "forward",
-        Direction::Backward => "backward",
-    };
     let query = [
         ("query", selector(services)),
         ("start", nanos(from_unix)),
         ("end", nanos(to_unix)),
         ("limit", MAX_LINES.to_string()),
-        ("direction", direction.to_owned()),
+        ("direction", "forward".to_owned()),
     ];
     let body = http.get(&format!("{base}/loki/api/v1/query_range"), &query)?;
     parse_streams(&body).ok_or(Failure::Format)
+}
+
+pub(crate) fn count_requests(
+    http: &Http,
+    base: &str,
+    at_unix: u64,
+    span_secs: u64,
+) -> Result<u64, Failure> {
+    let query = [
+        (
+            "query",
+            format!(
+                "sum(count_over_time({{service=\"nginx\"}} | json | path=~\"/api/.*\" [{span_secs}s]))"
+            ),
+        ),
+        ("time", at_unix.to_string()),
+    ];
+    let body = http.get(&format!("{base}/loki/api/v1/query"), &query)?;
+    parse_count(&body).ok_or(Failure::Format)
+}
+
+fn parse_count(body: &str) -> Option<u64> {
+    let response: serde_json::Value = serde_json::from_str(body).ok()?;
+    let result = response["data"]["result"].as_array()?;
+    let Some(sample) = result.first() else {
+        return Some(0);
+    };
+    let value: f64 = sample["value"][1].as_str()?.parse().ok()?;
+    (value.is_finite() && value >= 0.0).then_some(value as u64)
 }
 
 #[cfg(test)]

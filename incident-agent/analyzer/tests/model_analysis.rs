@@ -92,13 +92,7 @@ fn answer_citing_only_lines_the_code_did_not_pick_is_unknown() {
     ];
     let model = ScriptedModel::answering(&answer("high", "[2]"));
 
-    let report = run(
-        Evidence {
-            baseline_logs: vec![log(1, "WARN  x.Y : z")],
-            ..evidence_with(lines)
-        },
-        &model,
-    );
+    let report = run(evidence_with(lines), &model);
 
     assert_eq!(report.analysis, Analysis::Unknown);
 }

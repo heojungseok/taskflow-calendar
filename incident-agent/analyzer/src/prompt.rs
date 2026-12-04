@@ -115,6 +115,11 @@ fn describe_suspect(suspect: &Suspect) -> String {
                 first.first_seen_unix
             )
         }
+        Suspect::IncreasedError { group, count_7d } => format!(
+            "용의: 늘어난 에러 {} ({}회, 최근 7일 {count_7d}회)",
+            mask_log(&group.fingerprint),
+            group.count
+        ),
         Suspect::FirstChangedMetric {
             name,
             changed_at_unix,
