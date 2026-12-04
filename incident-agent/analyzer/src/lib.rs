@@ -3,6 +3,7 @@ mod commit;
 mod evidence_lines;
 mod fingerprint;
 mod grouping;
+mod increase;
 mod knowledge_doc;
 mod knowledge_file;
 mod known;
@@ -17,11 +18,12 @@ mod stack;
 mod triage;
 
 pub use analysis::ANSWER_SCHEMA;
+pub use fingerprint::{LogPattern, log_pattern};
 pub use knowledge_file::{IssueKind, KnowledgeIssue, load_knowledge};
 pub use model::{
     Alert, Analysis, Commit, Confidence, ErrorGroup, Evidence, Guess, Knowledge, KnownIncident,
-    KnownMatch, LogLine, MetricSeries, Missing, Report, Service, SkipReason, Suspect, Trail,
-    Window,
+    KnownMatch, LogLine, MetricSeries, Missing, Report, Requests, SeenPattern, Service, SkipReason,
+    Suspect, Trail, Window,
 };
 pub use ports::{Clock, EvidenceError, EvidenceSource, Model, ModelError};
 pub use triage::triage;

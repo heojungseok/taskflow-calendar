@@ -1,4 +1,6 @@
-use analyzer::{Alert, Commit, Evidence, LogLine, MetricSeries, Missing, Service};
+use analyzer::{
+    Alert, Commit, Evidence, LogLine, MetricSeries, Missing, SeenPattern, Service, log_pattern,
+};
 
 use crate::score::Expect;
 
@@ -84,6 +86,23 @@ fn metric(name: &str, baseline: f64, floor: f64, values: &[f64]) -> MetricSeries
     }
 }
 
+pub(crate) fn seen_in_a_day(lines: &[LogLine]) -> Vec<SeenPattern> {
+    let mut seen: Vec<SeenPattern> = Vec::new();
+    for pattern in lines.iter().filter_map(|line| log_pattern(&line.text)) {
+        match seen
+            .iter_mut()
+            .find(|s| s.fingerprint == pattern.fingerprint)
+        {
+            Some(known) => known.count_7d += 7,
+            None => seen.push(SeenPattern {
+                fingerprint: pattern.fingerprint,
+                count_7d: 7,
+            }),
+        }
+    }
+    seen
+}
+
 fn baseline_noise() -> Vec<LogLine> {
     vec![
         log(100, "WARN c.t.s.SchedulerService : Outbox poll took 1200ms"),
@@ -130,7 +149,7 @@ fn db_pool() -> Scenario {
         known_gap: None,
         evidence: Evidence {
             logs,
-            baseline_logs: baseline_noise(),
+            patterns: seen_in_a_day(&baseline_noise()),
             metrics: vec![metric(
                 "hikaricp_connections_active",
                 3.0,
@@ -160,7 +179,7 @@ fn deploy_npe() -> Scenario {
         known_gap: None,
         evidence: Evidence {
             logs,
-            baseline_logs: baseline_noise(),
+            patterns: seen_in_a_day(&baseline_noise()),
             commits: vec![Commit {
                 sha: "4f1c2a9d0b7e6f5a4c3b2a1908f7e6d5c4b3a291".to_owned(),
                 files: vec![
@@ -192,7 +211,7 @@ fn heap_oom() -> Scenario {
         known_gap: None,
         evidence: Evidence {
             logs,
-            baseline_logs: baseline_noise(),
+            patterns: seen_in_a_day(&baseline_noise()),
             metrics: vec![metric(
                 "jvm_memory_used_bytes",
                 3.0e8,
@@ -225,7 +244,7 @@ fn disk_full() -> Scenario {
         known_gap: None,
         evidence: Evidence {
             logs,
-            baseline_logs: baseline_noise(),
+            patterns: seen_in_a_day(&baseline_noise()),
             ..Evidence::default()
         },
         expect: cause(
@@ -251,7 +270,7 @@ fn flyway_checksum() -> Scenario {
         known_gap: None,
         evidence: Evidence {
             logs,
-            baseline_logs: baseline_noise(),
+            patterns: seen_in_a_day(&baseline_noise()),
             ..Evidence::default()
         },
         expect: cause(
@@ -277,7 +296,7 @@ fn broken_pipe_latency() -> Scenario {
         known_gap: None,
         evidence: Evidence {
             logs,
-            baseline_logs: baseline_noise(),
+            patterns: seen_in_a_day(&baseline_noise()),
             metrics: vec![metric(
                 "http_server_requests_p95_seconds",
                 0.2,

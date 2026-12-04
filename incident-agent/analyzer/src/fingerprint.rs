@@ -1,5 +1,6 @@
+use crate::evidence_lines::truncate;
 use crate::logline::{LogEntry, parse_error, parse_log, replace_quoted};
-use crate::mask::{mask_identifying, mask_secrets};
+use crate::mask::{clean, mask_identifying, mask_log, mask_secrets};
 use crate::stack::summarize;
 
 pub(crate) struct Fingerprint {
@@ -9,6 +10,22 @@ pub(crate) struct Fingerprint {
 
 pub(crate) fn fingerprint(log_text: &str) -> Option<Fingerprint> {
     parse_error(log_text).map(|entry| build(&entry))
+}
+
+const MAX_SAMPLE_CHARS: usize = 300;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogPattern {
+    pub fingerprint: String,
+    pub sample: String,
+}
+
+pub fn log_pattern(log_text: &str) -> Option<LogPattern> {
+    let fingerprint = fingerprint_any_level(log_text)?.text;
+    Some(LogPattern {
+        fingerprint,
+        sample: truncate(&mask_log(&clean(log_text)), MAX_SAMPLE_CHARS),
+    })
 }
 
 pub(crate) fn fingerprint_any_level(log_text: &str) -> Option<Fingerprint> {

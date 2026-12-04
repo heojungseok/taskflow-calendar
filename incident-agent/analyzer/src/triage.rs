@@ -9,7 +9,7 @@ use crate::model::{
     Alert, Analysis, Evidence, Knowledge, Missing, Report, Service, SkipReason, Suspect, Trail,
     Window,
 };
-use crate::new_error::{can_judge_new, new_error_suspect};
+use crate::new_error::{can_judge_new, error_suspects};
 use crate::ports::{Clock, EvidenceSource, Model};
 use crate::prompt::{self, Prompt};
 
@@ -40,7 +40,7 @@ fn report_for(
 ) -> Report {
     let (collected, window) = collect_evidence(&alerts, source, clock);
     let known_incident = match_known(knowledge, &collected);
-    let suspects = suspects_for(&collected);
+    let suspects = suspects_for(&collected, &window);
     let (analysis, sent_lines) = if known_incident
         .as_ref()
         .is_some_and(|known| !known.visitor_triggerable)
@@ -101,16 +101,16 @@ fn collect_evidence(
     (evidence, window)
 }
 
-fn suspects_for(evidence: &Evidence) -> Vec<Suspect> {
-    let new_error = if can_judge_new(evidence) {
-        new_error_suspect(evidence)
+fn suspects_for(evidence: &Evidence, window: &Window) -> Vec<Suspect> {
+    let errors = if can_judge_new(evidence) {
+        error_suspects(evidence, window)
     } else {
-        None
+        Vec::new()
     };
-    let commit = new_error
-        .as_ref()
-        .and_then(|suspect| related_commit(evidence, suspect));
-    new_error
+    let commit = errors
+        .iter()
+        .find_map(|suspect| related_commit(evidence, suspect));
+    errors
         .into_iter()
         .chain(first_changed_metric(evidence))
         .chain(commit)

@@ -162,7 +162,7 @@ fn t39_누락된_증거를_짧은_한국어_줄로_보인다() {
     )
     .text;
     assert!(
-        text.contains("누락 증거: 로그, 기준 로그, 증거 전체"),
+        text.contains("누락 증거: 로그, 패턴 기록, 증거 전체"),
         "{text}"
     );
     let none = render(

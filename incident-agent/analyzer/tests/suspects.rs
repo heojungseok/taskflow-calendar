@@ -1,8 +1,8 @@
 mod common;
 
 use analyzer::{
-    Commit, ErrorGroup, Evidence, Knowledge, LogLine, MetricSeries, Report, Service, Suspect,
-    triage,
+    Analysis, Commit, ErrorGroup, Evidence, Knowledge, LogLine, MetricSeries, Missing, Report,
+    Requests, SeenPattern, Service, Suspect, log_pattern, triage,
 };
 use common::{FixedClock, FixedEvidence, ScriptedModel, alert};
 
@@ -43,7 +43,7 @@ fn usual_and_new_errors() -> Evidence {
     }));
     Evidence {
         logs,
-        baseline_logs: (0..40).map(|i| log(i, USUAL)).collect(),
+        patterns: vec![seen(&log_pattern(USUAL).unwrap().fingerprint, 30_000)],
         ..Evidence::default()
     }
 }
@@ -113,7 +113,7 @@ fn same_error_with_different_ids_and_stacks_is_one_error_and_not_new_if_seen_yes
             lambda("0x00007f3c1a2b3c40", 1_030),
             lambda("0x00007f3c99887760", 1_040),
         ],
-        baseline_logs: vec![sync("11112222-3333-4444-5555-666677778888", 10)],
+        patterns: history(&[sync("11112222-3333-4444-5555-666677778888", 10)]),
         ..Evidence::default()
     };
 
@@ -416,7 +416,7 @@ fn fingerprint_keeps_the_exception_type_but_not_the_frame_location() {
             "java.lang.NullPointerException",
             &[&at(1)],
         )],
-        baseline_logs: vec![unexpected(10, "java.lang.NullPointerException", &[&at(0)])],
+        patterns: history(&[unexpected(10, "java.lang.NullPointerException", &[&at(0)])]),
         ..Evidence::default()
     };
 
@@ -582,4 +582,211 @@ fn trace_id_inside_the_visitor_message_is_not_taken_for_the_request_id() {
     let line = "ERROR c.t.p.A : bad /api/x?traceId=deadbeefdeadbeef traceId=0123456789abcdef | java.lang.IllegalStateException";
 
     assert_eq!(trace_ids_of(&[line]), ["0123456789abcdef"]);
+}
+
+const SEARCH_NPE: &str = "ERROR c.t.p.TaskSearchService : NullPointerException for task #";
+
+fn seen(fingerprint: &str, count_7d: u64) -> SeenPattern {
+    SeenPattern {
+        fingerprint: fingerprint.to_owned(),
+        count_7d,
+    }
+}
+
+fn search_npes(count: u64, traced: bool) -> Vec<LogLine> {
+    (0..count)
+        .map(|i| {
+            let trace = if traced {
+                format!(" traceId=4f2a9c01d3e5b6a{i:x}")
+            } else {
+                String::new()
+            };
+            log(
+                1_010 + i,
+                &format!(
+                    "ERROR c.t.p.TaskSearchService : NullPointerException for task {}{trace}",
+                    100 + i
+                ),
+            )
+        })
+        .collect()
+}
+
+fn history(lines: &[LogLine]) -> Vec<SeenPattern> {
+    lines
+        .iter()
+        .map(|line| seen(&log_pattern(&line.text).unwrap().fingerprint, 1))
+        .collect()
+}
+
+fn with_history(logs: Vec<LogLine>, patterns: Vec<SeenPattern>) -> Evidence {
+    Evidence {
+        logs,
+        patterns,
+        ..Evidence::default()
+    }
+}
+
+fn answer_citing_first_line(evidence: Evidence) -> Analysis {
+    triage(
+        &[alert("backend error logs", "backend", 1_000)],
+        &Knowledge::default(),
+        &FixedEvidence(evidence),
+        &FixedClock(1_200),
+        &ScriptedModel::answering(
+            r#"{"cause":"검색 null 처리 누락","evidence":"NPE 반복","confidence":"high","cited_lines":[1]}"#,
+        ),
+    )
+    .remove(0)
+    .analysis
+}
+
+#[test]
+fn pattern_missing_from_the_history_is_a_new_error_the_model_may_cite() {
+    let evidence = with_history(
+        search_npes(5, true),
+        vec![seen(
+            "ERROR c.t.c.GlobalExceptionHandler : Validation error",
+            3,
+        )],
+    );
+
+    assert_eq!(new_error(&run(evidence.clone())).0.fingerprint, SEARCH_NPE);
+    assert!(matches!(
+        answer_citing_first_line(evidence),
+        Analysis::Guess(_)
+    ));
+}
+
+#[test]
+fn pattern_in_the_history_is_not_new_even_if_absent_for_the_last_day() {
+    let report = run(with_history(
+        search_npes(5, true),
+        vec![seen(SEARCH_NPE, 0)],
+    ));
+
+    assert!(!has_new_error(&report), "{:?}", report.suspects);
+}
+
+fn increased(report: &Report) -> Option<&ErrorGroup> {
+    report.suspects.iter().find_map(|suspect| match suspect {
+        Suspect::IncreasedError { group, .. } => Some(group),
+        _ => None,
+    })
+}
+
+fn with_requests(mut evidence: Evidence, in_window: u64, per_hour_7d: f64) -> Evidence {
+    evidence.requests = Some(Requests {
+        in_window,
+        per_hour_7d,
+    });
+    evidence
+}
+
+#[test]
+fn seen_error_growing_past_count_ratio_and_minimum_is_an_increased_error() {
+    let evidence = with_requests(
+        with_history(search_npes(20, true), vec![seen(SEARCH_NPE, 168)]),
+        3,
+        10.0,
+    );
+
+    let report = run(evidence);
+
+    assert_eq!(increased(&report).map(|g| g.count), Some(20));
+    assert!(!has_new_error(&report));
+}
+
+#[test]
+fn model_citing_an_increased_error_is_grounded() {
+    let evidence = with_requests(
+        with_history(search_npes(20, true), vec![seen(SEARCH_NPE, 168)]),
+        3,
+        10.0,
+    );
+
+    assert!(matches!(
+        answer_citing_first_line(evidence),
+        Analysis::Guess(_)
+    ));
+}
+
+#[test]
+fn seen_error_is_not_increased_when_requests_grew_just_as_much() {
+    let evidence = with_requests(
+        with_history(search_npes(20, true), vec![seen(SEARCH_NPE, 168)]),
+        200,
+        10.0,
+    );
+
+    assert_eq!(increased(&run(evidence)), None);
+}
+
+#[test]
+fn seen_error_below_the_minimum_count_is_not_increased() {
+    let evidence = with_requests(
+        with_history(search_npes(4, true), vec![seen(SEARCH_NPE, 0)]),
+        3,
+        10.0,
+    );
+
+    assert_eq!(increased(&run(evidence)), None);
+}
+
+#[test]
+fn error_without_a_trace_id_is_judged_by_count_alone() {
+    let evidence = with_requests(
+        with_history(search_npes(20, false), vec![seen(SEARCH_NPE, 168)]),
+        200,
+        10.0,
+    );
+
+    assert_eq!(increased(&run(evidence)).map(|g| g.count), Some(20));
+}
+
+#[test]
+fn seen_error_with_zero_average_uses_the_hourly_floor() {
+    let grew = with_requests(
+        with_history(search_npes(5, false), vec![seen(SEARCH_NPE, 0)]),
+        3,
+        10.0,
+    );
+    let usual = with_requests(
+        with_history(search_npes(5, false), vec![seen(SEARCH_NPE, 168 * 4)]),
+        3,
+        10.0,
+    );
+
+    assert_eq!(increased(&run(grew)).map(|g| g.count), Some(5));
+    assert_eq!(increased(&run(usual)), None);
+}
+
+#[test]
+fn without_a_pattern_history_no_error_is_called_new_or_increased() {
+    let evidence = Evidence {
+        missing: vec![Missing::Baseline],
+        ..with_requests(with_history(search_npes(20, true), Vec::new()), 3, 10.0)
+    };
+
+    let report = run(evidence);
+
+    assert!(!has_new_error(&report));
+    assert_eq!(increased(&report), None);
+}
+
+#[test]
+fn unusable_request_counts_fall_back_to_the_count_alone() {
+    for (in_window, per_hour_7d) in [(0, 10.0), (3, 0.0), (0, 0.0)] {
+        let evidence = with_requests(
+            with_history(search_npes(20, true), vec![seen(SEARCH_NPE, 168)]),
+            in_window,
+            per_hour_7d,
+        );
+
+        assert_eq!(
+            increased(&run(evidence)).map(|g| g.count),
+            Some(20),
+            "{in_window} {per_hour_7d}"
+        );
+    }
 }

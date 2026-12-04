@@ -27,10 +27,23 @@ pub struct Window {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Evidence {
     pub logs: Vec<LogLine>,
-    pub baseline_logs: Vec<LogLine>,
+    pub patterns: Vec<SeenPattern>,
+    pub requests: Option<Requests>,
     pub commits: Vec<Commit>,
     pub metrics: Vec<MetricSeries>,
     pub missing: Vec<Missing>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeenPattern {
+    pub fingerprint: String,
+    pub count_7d: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Requests {
+    pub in_window: u64,
+    pub per_hour_7d: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -112,6 +125,10 @@ pub enum Suspect {
     NewError {
         first: ErrorGroup,
         most_frequent: Option<ErrorGroup>,
+    },
+    IncreasedError {
+        group: ErrorGroup,
+        count_7d: u64,
     },
     FirstChangedMetric {
         name: String,

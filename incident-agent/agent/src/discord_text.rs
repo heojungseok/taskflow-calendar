@@ -1,4 +1,4 @@
-use analyzer::{Analysis, Confidence, Missing, SkipReason, Suspect, Trail, Window};
+use analyzer::{Analysis, Confidence, ErrorGroup, Missing, SkipReason, Suspect, Trail, Window};
 
 const MARKDOWN: &str = "\\*_~`|#[]()<>@";
 
@@ -26,7 +26,7 @@ pub(crate) fn missing_text(missing: &[Missing]) -> Option<String> {
         .map(|gap| match gap {
             Missing::Evidence => "증거 전체",
             Missing::Logs => "로그",
-            Missing::Baseline => "기준 로그",
+            Missing::Baseline => "패턴 기록",
         })
         .collect();
     Some(format!("누락 증거: {}", names.join(", ")))
@@ -34,14 +34,8 @@ pub(crate) fn missing_text(missing: &[Missing]) -> Option<String> {
 
 pub(crate) fn suspect_text(suspect: &Suspect) -> String {
     match suspect {
-        Suspect::NewError { first, .. } => {
-            let line = format!("새 오류: {} ({}건)", safe(&first.logger), first.count);
-            if first.trace_ids.is_empty() {
-                return line;
-            }
-            let ids: Vec<String> = first.trace_ids.iter().map(|id| safe(id)).collect();
-            format!("{line} · traceId {}", ids.join(", "))
-        }
+        Suspect::NewError { first, .. } => error_text("새 오류", first),
+        Suspect::IncreasedError { group, .. } => error_text("늘어난 오류", group),
         Suspect::FirstChangedMetric { name, .. } => format!("먼저 바뀐 지표: {}", safe(name)),
         Suspect::RelatedCommit { sha } => {
             format!(
@@ -50,6 +44,15 @@ pub(crate) fn suspect_text(suspect: &Suspect) -> String {
             )
         }
     }
+}
+
+fn error_text(label: &str, group: &ErrorGroup) -> String {
+    let line = format!("{label}: {} ({}건)", safe(&group.logger), group.count);
+    if group.trace_ids.is_empty() {
+        return line;
+    }
+    let ids: Vec<String> = group.trace_ids.iter().map(|id| safe(id)).collect();
+    format!("{line} · traceId {}", ids.join(", "))
 }
 
 fn confidence_name(confidence: Confidence) -> &'static str {
