@@ -1,4 +1,6 @@
-use analyzer::{Analysis, Confidence, ErrorGroup, Missing, SkipReason, Suspect, Trail, Window};
+use analyzer::{
+    Analysis, Confidence, ErrorGroup, Missing, Nature, SkipReason, Suspect, Trail, Window,
+};
 
 const MARKDOWN: &str = "\\*_~`|#[]()<>@";
 
@@ -43,6 +45,16 @@ pub(crate) fn suspect_text(suspect: &Suspect) -> String {
                 safe(&sha.chars().take(7).collect::<String>())
             )
         }
+    }
+}
+
+pub(crate) fn nature_text(nature: Nature) -> &'static str {
+    match nature {
+        Nature::Burst => "장애 성격: 폭발형(여러 요청에서 오류가 남)",
+        Nature::Periodic => {
+            "장애 성격: 주기형(요청 없이 일정 간격으로 반복). 재시작으로 나아질 가능성이 낮아 고칠 거리로 남깁니다"
+        }
+        Nature::Unknown => "장애 성격: 모름",
     }
 }
 

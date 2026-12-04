@@ -3,7 +3,9 @@ use contract::{Outcome, RevertPr};
 use incident::{Notice, ProposedAction};
 
 use crate::custom_id::CustomId;
-use crate::discord_text::{analysis_text, log_links, missing_text, safe, suspect_text, trail_text};
+use crate::discord_text::{
+    analysis_text, log_links, missing_text, nature_text, safe, suspect_text, trail_text,
+};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Button {
@@ -52,6 +54,7 @@ fn render_incident(incident: u64, report: &Report, grafana_url: Option<&str>) ->
     let mut lines = vec![
         format!("**장애 #{incident}** {}", names.join(", ")),
         analysis_text(&report.analysis),
+        nature_text(report.nature).to_owned(),
         trail_text(&report.trail),
     ];
     lines.extend(missing_text(&report.missing));

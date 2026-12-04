@@ -1,3 +1,4 @@
+use analyzer::Nature;
 use rusqlite::Connection;
 
 use crate::error::Res;
@@ -56,11 +57,12 @@ fn expire(conn: &Connection, settings: &Settings, now: u64) -> Res<Vec<Command>>
 fn propose_restarts(conn: &Connection, settings: &Settings, now: u64) -> Res<Vec<Command>> {
     let mut commands = Vec::new();
     for candidate in incident_store::restart_candidates(conn)? {
-        let due = restart_wait_end(
-            candidate.first_seen_at,
-            candidate.earliest_start,
-            settings.restart_after_secs,
-        )?;
+        let wait = match candidate.nature {
+            Nature::Periodic => continue,
+            Nature::Burst => settings.burst_restart_after_secs,
+            Nature::Unknown => settings.restart_after_secs,
+        };
+        let due = restart_wait_end(candidate.first_seen_at, candidate.earliest_start, wait)?;
         if now < due
             || proposal_store::restart_proposed(conn, candidate.id)?
             || proposal_store::outstanding_restart(conn, now)?
