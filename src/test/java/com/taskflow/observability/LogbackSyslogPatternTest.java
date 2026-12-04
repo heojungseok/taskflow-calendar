@@ -85,6 +85,14 @@ class LogbackSyslogPatternTest {
     }
 
     @Test
+    @DisplayName("스레드 이름의 유니코드 공백과 제어 문자도 _ 로 바꿔 줄과 logger 자리를 지킨다")
+    void sanitizesUnicodeSpacesAndControlsInThreadName() {
+        String line = format(Level.ERROR, "com.taskflow.Some", "failed", null, Map.of(), "a\u3000b\nc\u0085d");
+
+        assertThat(line).startsWith("backend: ERROR a_b_c_d/com.taskflow.Some : failed");
+    }
+
+    @Test
     @DisplayName("이름 없는 스레드는 접두어 없이 logger만 남긴다")
     void omitsPrefixForUnnamedThread() {
         String line = format(Level.WARN, "com.taskflow.Some", "slow", null, Map.of(), "");
