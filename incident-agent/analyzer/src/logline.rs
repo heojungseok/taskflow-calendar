@@ -15,6 +15,7 @@ impl Level {
 
 pub(crate) struct LogEntry<'a> {
     pub(crate) level: Level,
+    pub(crate) thread: Option<&'a str>,
     pub(crate) logger: &'a str,
     pub(crate) rest: &'a str,
 }
@@ -33,9 +34,14 @@ pub(crate) fn parse_log(text: &str) -> Option<LogEntry<'_>> {
         return None;
     }
     let (head, rest) = after.trim_start().split_once(" : ")?;
-    let logger = head.split_whitespace().next()?;
+    let named = head.split_whitespace().next()?;
+    let (thread, logger) = match named.split_once('/') {
+        Some((thread, logger)) => (Some(thread), logger),
+        None => (None, named),
+    };
     Some(LogEntry {
         level,
+        thread,
         logger,
         rest,
     })

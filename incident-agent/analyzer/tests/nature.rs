@@ -118,3 +118,30 @@ fn exactly_four_of_five_errors_from_requests_is_still_a_burst() {
     assert_eq!(nature_of(four_of_five), Nature::Burst);
     assert_eq!(nature_of(three_of_four), Nature::Unknown);
 }
+
+fn scheduled_on(thread: &str, at_unix: u64) -> LogLine {
+    log(
+        at_unix,
+        &format!("ERROR {thread}/c.t.c.CalendarOutboxWorker : sync failed"),
+    )
+}
+
+#[test]
+fn errors_from_a_scheduler_thread_are_periodic_even_at_an_uneven_interval() {
+    let logs = [0, 100, 400, 900]
+        .into_iter()
+        .map(|offset| scheduled_on("scheduling-1", 400 + offset))
+        .collect();
+
+    assert_eq!(nature_of(logs), Nature::Periodic);
+}
+
+#[test]
+fn untraced_errors_from_a_request_thread_are_not_periodic_by_thread_name() {
+    let logs = [0, 100, 400, 900]
+        .into_iter()
+        .map(|offset| scheduled_on("http-nio-8080-exec-3", 400 + offset))
+        .collect();
+
+    assert_eq!(nature_of(logs), Nature::Unknown);
+}
