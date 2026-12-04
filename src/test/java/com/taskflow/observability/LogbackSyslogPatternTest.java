@@ -77,6 +77,30 @@ class LogbackSyslogPatternTest {
     }
 
     @Test
+    @DisplayName("스레드 이름은 공백과 / 를 _ 로 바꿔 logger 앞에 붙인다")
+    void prefixesLoggerWithSanitizedThreadName() {
+        String line = format(Level.ERROR, "com.taskflow.Some", "failed", null, Map.of(), "pool 1/worker");
+
+        assertThat(line).startsWith("backend: ERROR pool_1_worker/com.taskflow.Some : failed");
+    }
+
+    @Test
+    @DisplayName("스레드 이름의 유니코드 공백과 제어 문자도 _ 로 바꿔 줄과 logger 자리를 지킨다")
+    void sanitizesUnicodeSpacesAndControlsInThreadName() {
+        String line = format(Level.ERROR, "com.taskflow.Some", "failed", null, Map.of(), "a\u3000b\nc\u0085d");
+
+        assertThat(line).startsWith("backend: ERROR a_b_c_d/com.taskflow.Some : failed");
+    }
+
+    @Test
+    @DisplayName("이름 없는 스레드는 접두어 없이 logger만 남긴다")
+    void omitsPrefixForUnnamedThread() {
+        String line = format(Level.WARN, "com.taskflow.Some", "slow", null, Map.of(), "");
+
+        assertThat(line).startsWith("backend: WARN  com.taskflow.Some : slow");
+    }
+
+    @Test
     @DisplayName("DB 오류 Detail(이메일·Task 본문이 담길 수 있음)을 예외 메시지에 싣지 않는다")
     void postgresErrorDetailIsNotLogged() throws Exception {
         String application = Files.readString(Path.of("src/main/resources/application.yml"));
@@ -85,8 +109,14 @@ class LogbackSyslogPatternTest {
     }
 
     private String format(Level level, String logger, String message, Throwable error, Map<String, String> mdc) {
+        return format(level, logger, message, error, mdc, "scheduling-1");
+    }
+
+    private String format(
+            Level level, String logger, String message, Throwable error, Map<String, String> mdc, String thread) {
         LoggingEvent event = new LoggingEvent(logger, context.getLogger(logger), level, message, error, null);
         event.setMDCPropertyMap(mdc);
+        event.setThreadName(thread);
         return layout.doLayout(event);
     }
 }

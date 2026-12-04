@@ -2,10 +2,16 @@ package com.taskflow.observability;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.LoggerContext;
+import ch.qos.logback.classic.spi.LoggingEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.hibernate.engine.jdbc.spi.SQLExceptionLogging;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -154,11 +160,21 @@ class GrafanaProvisioningConfigTest {
         String logback = Files.readString(Path.of("src/main/resources/logback-spring.xml"));
         String jdbcErrorLogger = SQLExceptionLogging.ERROR_NAME;
 
-        assertThat(logback).contains("<suffixPattern>backend: %-5level %logger{36} : ");
         assertThat(jdbcErrorLogger).hasSizeLessThan(36);
+        Matcher query = Pattern.compile("\\|~ `([^`]+)` \\[5m]").matcher(errorRule);
+        assertThat(query.find()).isTrue();
+        Pattern alert = Pattern.compile(query.group(1));
+        String threaded = syslogLine(Level.WARN, jdbcErrorLogger, "http-nio-8080-exec-1");
+        String unnamed = syslogLine(Level.WARN, jdbcErrorLogger, "");
+        String otherWarning = syslogLine(Level.WARN, "com.taskflow.Some", "scheduling-1");
+        assertThat(alert.matcher(threaded).find()).as(threaded).isTrue();
+        assertThat(alert.matcher(unnamed).find()).as(unnamed).isTrue();
+        assertThat(alert.matcher(syslogLine(Level.ERROR, "com.taskflow.Some", "scheduling-1"))
+                        .find())
+                .isTrue();
+        assertThat(alert.matcher(otherWarning).find()).as(otherWarning).isFalse();
         assertThat(errorRule)
                 .contains("summary: Backend ERROR·DB 오류 로그 발생")
-                .contains("|~ `^(ERROR |WARN +" + jdbcErrorLogger.replace(".", "\\.") + " )` [5m]")
                 .contains("execErrState: OK")
                 .doesNotContain("execErrState: Error");
     }
@@ -202,6 +218,14 @@ class GrafanaProvisioningConfigTest {
                         + "{{ else }}{{ template \"taskflow.discord.summary\" . }}{{ end }}")
                 .contains("{{ define \"taskflow.discord.summary\" }}", "- [발생] {{ .Annotations.summary }}")
                 .contains("{{ $externalURL }}alerting/list");
+    }
+
+    private static String syslogLine(Level level, String logger, String thread) throws Exception {
+        LoggerContext context = new LoggerContext();
+        LoggingEvent event = new LoggingEvent(logger, context.getLogger(logger), level, "failed", null, null);
+        event.setThreadName(thread);
+        event.setMDCPropertyMap(Map.of());
+        return SyslogLayouts.create(context).doLayout(event).substring("backend: ".length());
     }
 
     private String rule(String uid) throws Exception {

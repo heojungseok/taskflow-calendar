@@ -119,7 +119,8 @@ class SingleLineThrowableConverterTest {
 
         String line = format("c" + lineBreak + "d", error);
 
-        assertThat(line).startsWith("backend: ERROR c.t.Some : c d | java.lang.IllegalStateException: a b");
+        assertThat(line)
+                .startsWith("backend: ERROR scheduling-1/c.t.Some : c d | java.lang.IllegalStateException: a b");
         assertThat(line).doesNotContain(lineBreak);
     }
 
@@ -166,13 +167,15 @@ class SingleLineThrowableConverterTest {
     }
 
     private static String[] segments(String line) {
-        return line.substring("backend: ERROR c.t.Some : ".length()).split(" \\| ");
+        return line.substring("backend: ERROR scheduling-1/c.t.Some : ".length())
+                .split(" \\| ");
     }
 
     private String format(String message, Throwable error) {
         LoggingEvent event =
                 new LoggingEvent("c.t.Some", context.getLogger("c.t.Some"), Level.ERROR, message, error, null);
         event.setMDCPropertyMap(Map.of());
+        event.setThreadName("scheduling-1");
         return layout.doLayout(event);
     }
 }
