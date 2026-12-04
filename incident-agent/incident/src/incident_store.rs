@@ -30,7 +30,7 @@ pub(crate) struct Candidate {
     pub(crate) nature: Nature,
 }
 
-fn nature_text(nature: Nature) -> &'static str {
+fn nature_db_text(nature: Nature) -> &'static str {
     match nature {
         Nature::Burst => "burst",
         Nature::Periodic => "periodic",
@@ -38,7 +38,7 @@ fn nature_text(nature: Nature) -> &'static str {
     }
 }
 
-fn nature_parse(text: Option<&str>) -> Nature {
+fn nature_from_db(text: Option<&str>) -> Nature {
     match text {
         Some("burst") => Nature::Burst,
         Some("periodic") => Nature::Periodic,
@@ -49,7 +49,7 @@ fn nature_parse(text: Option<&str>) -> Nature {
 pub(crate) fn set_nature(conn: &Connection, id: u64, nature: Nature) -> Res<()> {
     conn.execute(
         "INSERT INTO incident_natures(incident, nature) VALUES (?1, ?2)",
-        params![db(id)?, nature_text(nature)],
+        params![db(id)?, nature_db_text(nature)],
     )?;
     Ok(())
 }
@@ -179,7 +179,7 @@ pub(crate) fn restart_candidates(conn: &Connection) -> Res<Vec<Candidate>> {
             id: col(row, 0)?,
             first_seen_at: col(row, 1)?,
             earliest_start: col_opt(row, 2)?.unwrap_or(0),
-            nature: nature_parse(row.get::<_, Option<String>>(3)?.as_deref()),
+            nature: nature_from_db(row.get::<_, Option<String>>(3)?.as_deref()),
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)

@@ -76,7 +76,7 @@ fn dispatch(conn: &Connection, settings: &Settings, event: Event, now: u64) -> R
             batch,
             reports,
             last_deploy,
-        } => flow_alerts::analyzed(conn, batch, reports, last_deploy, now),
+        } => flow_alerts::analyzed(conn, settings, batch, reports, last_deploy, now),
         Event::AlertsResolved(alerts) => flow_alerts::resolved(conn, &alerts),
         Event::Tick => flow_tick::tick(conn, settings, now),
         Event::VerdictGiven {

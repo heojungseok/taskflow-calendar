@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use analyzer::{Alert, Analysis, Report};
+use analyzer::{Alert, Analysis, Nature, Report};
 use rusqlite::Connection;
 
 use crate::db::{kst_day, plus};
@@ -113,6 +113,7 @@ fn deploy_notice(
 
 pub(crate) fn analyzed(
     conn: &Connection,
+    settings: &Settings,
     batch: u64,
     reports: Vec<Report>,
     last_deploy: Option<Deploy>,
@@ -123,7 +124,10 @@ pub(crate) fn analyzed(
     }
     let day = kst_day(now)?;
     let mut commands = Vec::new();
-    for report in reports {
+    for mut report in reports {
+        if report.nature == Nature::Periodic && recent_deploy(last_deploy.as_ref(), settings, now) {
+            report.nature = Nature::Unknown;
+        }
         let mut members = Vec::new();
         for alert in &report.alerts {
             if alerts_store::in_batch(conn, batch, alert)? {
@@ -156,6 +160,10 @@ pub(crate) fn analyzed(
         commands.push(Command::Post(Notice::Incident { incident, report }));
     }
     Ok(commands)
+}
+
+fn recent_deploy(deploy: Option<&Deploy>, settings: &Settings, now: u64) -> bool {
+    deploy.is_some_and(|d| now.saturating_sub(d.at_unix) <= settings.rollback_window_secs)
 }
 
 pub(crate) fn resolved(conn: &Connection, alerts: &[Alert]) -> Res<Vec<Command>> {

@@ -59,7 +59,7 @@ fn report_for(
         },
         analysis,
         known_incident,
-        nature: nature_of(&collected),
+        nature: nature_of(&collected, &suspects),
         suspects,
         missing: collected.missing,
         alerts,

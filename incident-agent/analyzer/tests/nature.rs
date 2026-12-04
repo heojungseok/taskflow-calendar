@@ -1,6 +1,6 @@
 mod common;
 
-use analyzer::{Evidence, Knowledge, LogLine, Nature, Service, triage};
+use analyzer::{Evidence, Knowledge, LogLine, Nature, SeenPattern, Service, log_pattern, triage};
 use common::{FixedClock, FixedEvidence, ScriptedModel, alert};
 
 fn log(at_unix: u64, text: &str) -> LogLine {
@@ -12,11 +12,16 @@ fn log(at_unix: u64, text: &str) -> LogLine {
 }
 
 fn nature_of(logs: Vec<LogLine>) -> Nature {
+    nature_with_history(logs, Vec::new())
+}
+
+fn nature_with_history(logs: Vec<LogLine>, patterns: Vec<SeenPattern>) -> Nature {
     triage(
         &[alert("backend error logs", "backend", 1_000)],
         &Knowledge::default(),
         &FixedEvidence(Evidence {
             logs,
+            patterns,
             ..Evidence::default()
         }),
         &FixedClock(3_000),
@@ -71,4 +76,45 @@ fn fewer_than_three_errors_are_unknown() {
     let logs = vec![request_error(1_000, 1), request_error(1_005, 2)];
 
     assert_eq!(nature_of(logs), Nature::Unknown);
+}
+
+#[test]
+fn several_lines_of_one_scheduled_round_count_as_one_occurrence() {
+    let logs = [0, 300, 601, 899]
+        .into_iter()
+        .flat_map(|round| [0, 2, 4].map(|spread| scheduled_error(400 + round + spread)))
+        .collect();
+
+    assert_eq!(nature_of(logs), Nature::Periodic);
+}
+
+#[test]
+fn usual_errors_that_are_neither_new_nor_increased_do_not_decide_the_nature() {
+    let logs: Vec<LogLine> = [0, 300, 600, 900]
+        .into_iter()
+        .map(|offset| scheduled_error(400 + offset))
+        .collect();
+    let usual = SeenPattern {
+        fingerprint: log_pattern(&logs[0].text).unwrap().fingerprint,
+        count_7d: 168 * 12,
+    };
+
+    assert_eq!(nature_with_history(logs, vec![usual]), Nature::Unknown);
+}
+
+#[test]
+fn exactly_four_of_five_errors_from_requests_is_still_a_burst() {
+    let mut four_of_five: Vec<LogLine> = (0..4).map(|i| request_error(1_000 + i, i)).collect();
+    four_of_five.push(log(
+        1_010,
+        "ERROR c.t.p.TaskSearchService : NullPointerException",
+    ));
+    let mut three_of_four: Vec<LogLine> = (0..3).map(|i| request_error(1_000 + i, i)).collect();
+    three_of_four.push(log(
+        1_010,
+        "ERROR c.t.p.TaskSearchService : NullPointerException",
+    ));
+
+    assert_eq!(nature_of(four_of_five), Nature::Burst);
+    assert_eq!(nature_of(three_of_four), Nature::Unknown);
 }
