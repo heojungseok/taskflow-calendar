@@ -36,8 +36,10 @@ pub(crate) fn parse_log(text: &str) -> Option<LogEntry<'_>> {
     let (head, rest) = after.trim_start().split_once(" : ")?;
     let named = head.split_whitespace().next()?;
     let (thread, logger) = match named.split_once('/') {
-        Some((thread, logger)) => (Some(thread), logger),
-        None => (None, named),
+        Some((thread, logger)) if !logger.is_empty() => {
+            (Some(thread).filter(|t| !t.is_empty()), logger)
+        }
+        _ => (None, named),
     };
     Some(LogEntry {
         level,

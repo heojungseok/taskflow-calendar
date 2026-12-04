@@ -145,3 +145,21 @@ fn untraced_errors_from_a_request_thread_are_not_periodic_by_thread_name() {
 
     assert_eq!(nature_of(logs), Nature::Unknown);
 }
+
+#[test]
+fn scheduler_thread_rule_needs_every_untraced_line_and_three_rounds() {
+    let mixed = vec![
+        scheduled_on("scheduling-1", 400),
+        scheduled_on("http-nio-8080-exec-2", 500),
+        scheduled_on("scheduling-1", 800),
+        scheduled_on("outbox-worker", 1_300),
+    ];
+    let two_rounds = vec![
+        scheduled_on("outbox-worker", 400),
+        scheduled_on("outbox-worker", 405),
+        scheduled_on("outbox-worker", 900),
+    ];
+
+    assert_eq!(nature_of(mixed), Nature::Unknown);
+    assert_eq!(nature_of(two_rounds), Nature::Unknown);
+}

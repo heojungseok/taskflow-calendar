@@ -13,7 +13,7 @@ const MAX_INTERVAL_VARIATION: f64 = 0.2;
 const ROUND_SECS: u64 = 10;
 const SCHEDULER_PREFIXES: [&str; 2] = ["scheduling-", "outbox-worker"];
 
-struct Error<'a> {
+struct Occurrence<'a> {
     at_unix: u64,
     trace: Option<&'a str>,
     scheduled: bool,
@@ -21,11 +21,11 @@ struct Error<'a> {
 
 pub(crate) fn nature_of(evidence: &Evidence, suspects: &[Suspect]) -> Nature {
     let picked = suspected_patterns(suspects);
-    let errors: Vec<Error<'_>> = evidence
+    let errors: Vec<Occurrence<'_>> = evidence
         .logs
         .iter()
         .filter(|line| fingerprint(&line.text).is_some_and(|f| picked.contains(&f.text.as_str())))
-        .map(|line| Error {
+        .map(|line| Occurrence {
             at_unix: line.at_unix,
             trace: request_trace_id(&line.text),
             scheduled: from_scheduler(&line.text),
@@ -36,7 +36,7 @@ pub(crate) fn nature_of(evidence: &Evidence, suspects: &[Suspect]) -> Nature {
         return Nature::Unknown;
     }
     let traces: BTreeSet<&str> = errors.iter().filter_map(|e| e.trace).collect();
-    let untraced: Vec<&Error<'_>> = errors.iter().filter(|e| e.trace.is_none()).collect();
+    let untraced: Vec<&Occurrence<'_>> = errors.iter().filter(|e| e.trace.is_none()).collect();
     let starts = rounds(&untraced.iter().map(|e| e.at_unix).collect());
     let scheduled = untraced.iter().all(|e| e.scheduled);
     if is_dominant(total - untraced.len(), total) && traces.len() >= MIN_TRACES {

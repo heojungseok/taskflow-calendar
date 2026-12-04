@@ -811,3 +811,19 @@ fn thread_prefix_on_the_logger_is_left_out_of_the_pattern_and_the_logger() {
     });
     assert_eq!(new_error(&report).0.logger, "c.t.p.TaskSearchService");
 }
+
+#[test]
+fn empty_thread_or_empty_logger_around_the_slash_is_not_taken_as_a_prefix() {
+    let bare = log_pattern("ERROR c.t.p.A : failed").unwrap().fingerprint;
+
+    assert_eq!(
+        log_pattern("ERROR /c.t.p.A : failed").unwrap().fingerprint,
+        bare
+    );
+    assert_eq!(
+        log_pattern("ERROR scheduling-1/ : failed")
+            .unwrap()
+            .fingerprint,
+        "ERROR scheduling-1/ : failed"
+    );
+}
