@@ -790,3 +790,40 @@ fn unusable_request_counts_fall_back_to_the_count_alone() {
         );
     }
 }
+
+#[test]
+fn thread_prefix_on_the_logger_is_left_out_of_the_pattern_and_the_logger() {
+    let bare =
+        log_pattern("ERROR c.t.p.TaskSearchService : NullPointerException for task 1").unwrap();
+    let threaded = log_pattern(
+        "ERROR http-nio-8080-exec-7/c.t.p.TaskSearchService : NullPointerException for task 2",
+    )
+    .unwrap();
+
+    assert_eq!(threaded.fingerprint, bare.fingerprint);
+    assert!(!threaded.sample.contains("http-nio"), "{}", threaded.sample);
+    let report = run(Evidence {
+        logs: vec![log(
+            1_010,
+            "ERROR scheduling-1/c.t.p.TaskSearchService : NullPointerException for task 3",
+        )],
+        ..Evidence::default()
+    });
+    assert_eq!(new_error(&report).0.logger, "c.t.p.TaskSearchService");
+}
+
+#[test]
+fn empty_thread_or_empty_logger_around_the_slash_is_not_taken_as_a_prefix() {
+    let bare = log_pattern("ERROR c.t.p.A : failed").unwrap().fingerprint;
+
+    assert_eq!(
+        log_pattern("ERROR /c.t.p.A : failed").unwrap().fingerprint,
+        bare
+    );
+    assert_eq!(
+        log_pattern("ERROR scheduling-1/ : failed")
+            .unwrap()
+            .fingerprint,
+        "ERROR scheduling-1/ : failed"
+    );
+}
