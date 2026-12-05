@@ -1,6 +1,6 @@
 use std::cmp::Reverse;
 
-use crate::fingerprint::fingerprint;
+use crate::fingerprint::{Fingerprint, fingerprint};
 use crate::increase::increased_error;
 use crate::logline::request_trace_id;
 use crate::model::{ErrorGroup, Evidence, LogLine, Missing, Suspect, Window};
@@ -24,14 +24,15 @@ pub(crate) fn error_suspects(evidence: &Evidence, window: &Window) -> Vec<Suspec
         });
     new_error_suspect(&new)
         .into_iter()
-        .chain(increased_error(seen, evidence, window))
+        .chain(
+            increased_error(seen, evidence, window)
+                .map(|(group, count_7d)| Suspect::IncreasedError { group, count_7d }),
+        )
         .collect()
 }
 
 fn new_error_suspect(groups: &[ErrorGroup]) -> Option<Suspect> {
-    let first = groups
-        .iter()
-        .min_by_key(|g| (g.first_seen_unix, Reverse(g.count)))?;
+    let first = first_seen(groups)?;
     let most_frequent = groups
         .iter()
         .max_by_key(|g| (g.count, Reverse(g.first_seen_unix)))
@@ -42,9 +43,22 @@ fn new_error_suspect(groups: &[ErrorGroup]) -> Option<Suspect> {
     })
 }
 
+pub(crate) fn first_seen(groups: &[ErrorGroup]) -> Option<&ErrorGroup> {
+    groups
+        .iter()
+        .min_by_key(|g| (g.first_seen_unix, Reverse(g.count)))
+}
+
 fn group_errors(logs: &[LogLine]) -> Vec<ErrorGroup> {
+    group_lines(logs.iter(), fingerprint)
+}
+
+pub(crate) fn group_lines<'a>(
+    lines: impl Iterator<Item = &'a LogLine>,
+    fingerprint: fn(&str) -> Option<Fingerprint>,
+) -> Vec<ErrorGroup> {
     let mut groups: Vec<ErrorGroup> = Vec::new();
-    for (text, logger, at_unix, trace_id) in fingerprints(logs) {
+    for (text, logger, at_unix, trace_id) in fingerprints(lines, fingerprint) {
         match groups.iter_mut().find(|g| g.fingerprint == text) {
             Some(group) => {
                 group.count += 1;
@@ -67,10 +81,11 @@ fn group_errors(logs: &[LogLine]) -> Vec<ErrorGroup> {
     groups
 }
 
-fn fingerprints(
-    lines: &[LogLine],
-) -> impl Iterator<Item = (String, String, u64, Option<String>)> + '_ {
-    lines.iter().filter_map(|line| {
+fn fingerprints<'a>(
+    lines: impl Iterator<Item = &'a LogLine>,
+    fingerprint: fn(&str) -> Option<Fingerprint>,
+) -> impl Iterator<Item = (String, String, u64, Option<String>)> {
+    lines.filter_map(move |line| {
         let f = fingerprint(&line.text)?;
         Some((
             f.text,

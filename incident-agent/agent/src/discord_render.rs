@@ -4,7 +4,8 @@ use incident::{Notice, ProposedAction};
 
 use crate::custom_id::CustomId;
 use crate::discord_text::{
-    analysis_text, blame_text, log_links, missing_text, nature_text, safe, suspect_text, trail_text,
+    analysis_text, blame_text, degraded_text, log_links, missing_text, nature_text, safe,
+    suspect_text, trail_text,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +58,9 @@ fn render_incident(incident: u64, report: &Report, grafana_url: Option<&str>) ->
         nature_text(report.nature).to_owned(),
         trail_text(&report.trail),
     ];
+    if report.degraded {
+        lines.push(degraded_text().to_owned());
+    }
     lines.extend(blame_text(&report.blame, report.deploy_summary.as_deref()));
     lines.extend(missing_text(&report.missing));
     if let Some(base) = grafana_url {

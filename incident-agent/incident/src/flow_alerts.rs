@@ -166,15 +166,20 @@ pub(crate) fn analyzed(
         for alert in members {
             alerts_store::attach(conn, batch, alert, incident)?;
         }
-        let judged = flow_blame::judge(
-            conn,
-            settings,
-            incident,
-            &report.blame,
-            judged_nature,
-            last_deploy.as_ref(),
-            now,
-        )?;
+        let judged = if report.degraded {
+            incident_store::set_degraded(conn, incident)?;
+            Vec::new()
+        } else {
+            flow_blame::judge(
+                conn,
+                settings,
+                incident,
+                &report.blame,
+                judged_nature,
+                last_deploy.as_ref(),
+                now,
+            )?
+        };
         commands.push(Command::Post(Notice::Incident { incident, report }));
         commands.extend(judged);
     }

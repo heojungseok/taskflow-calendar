@@ -66,7 +66,9 @@ fn to_fix(reports: &[Report]) -> Vec<&str> {
                 first,
                 most_frequent,
             } => [Some(first), most_frequent.as_ref()],
-            Suspect::IncreasedError { group, .. } => [Some(group), None],
+            Suspect::IncreasedError { group, .. }
+            | Suspect::NewWarning { group }
+            | Suspect::IncreasedWarning { group, .. } => [Some(group), None],
             _ => [None, None],
         })
         .flatten()

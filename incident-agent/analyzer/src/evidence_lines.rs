@@ -38,7 +38,7 @@ pub(crate) fn collect(evidence: &Evidence, suspects: &[Suspect]) -> Vec<Evidence
     let picked_keys = picked_fingerprints(suspects);
     let mut ranked: Vec<(u8, EvidenceLine)> = Vec::new();
     for group in log_groups(evidence) {
-        let picked = group.kind == Kind::Error && picked_keys.contains(&group.key);
+        let picked = picked_keys.contains(&group.key);
         let rank = match (picked, group.kind) {
             (true, _) => 0,
             (_, Kind::Error) => 2,
@@ -83,7 +83,9 @@ fn picked_fingerprints(suspects: &[Suspect]) -> Vec<String> {
                 first,
                 most_frequent,
             } => Some([Some(first), most_frequent.as_ref()]),
-            Suspect::IncreasedError { group, .. } => Some([Some(group), None]),
+            Suspect::IncreasedError { group, .. }
+            | Suspect::NewWarning { group }
+            | Suspect::IncreasedWarning { group, .. } => Some([Some(group), None]),
             _ => None,
         })
         .flatten()

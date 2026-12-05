@@ -14,6 +14,7 @@ use crate::nature::nature_of;
 use crate::new_error::{can_judge_new, error_suspects};
 use crate::ports::{Clock, EvidenceSource, Model};
 use crate::prompt::{self, Prompt};
+use crate::warn_suspects::{is_degraded, warn_suspects};
 
 const LOOKBACK_SECS: u64 = 900;
 
@@ -42,7 +43,8 @@ fn report_for(
 ) -> Report {
     let (collected, window) = collect_evidence(&alerts, source, clock);
     let known_incident = match_known(knowledge, &collected);
-    let suspects = suspects_for(&collected, &window);
+    let suspects = suspects_for(&collected, &window, &alerts);
+    let degraded = is_degraded(&alerts, &suspects);
     let nature = nature_of(&collected, &suspects);
     let blame = blame_of(&collected, &suspects, nature);
     let (analysis, summary, sent_lines) = if known_incident
@@ -65,6 +67,7 @@ fn report_for(
         deploy_summary,
         known_incident,
         blame,
+        degraded,
         nature,
         suspects,
         missing: collected.missing,
@@ -114,17 +117,21 @@ fn collect_evidence(
     (evidence, window)
 }
 
-fn suspects_for(evidence: &Evidence, window: &Window) -> Vec<Suspect> {
-    let errors = if can_judge_new(evidence) {
-        error_suspects(evidence, window)
+fn suspects_for(evidence: &Evidence, window: &Window, alerts: &[Alert]) -> Vec<Suspect> {
+    let (errors, warnings) = if can_judge_new(evidence) {
+        (
+            error_suspects(evidence, window),
+            warn_suspects(alerts, evidence, window),
+        )
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
     let commit = errors
         .iter()
         .find_map(|suspect| related_commit(evidence, suspect));
     errors
         .into_iter()
+        .chain(warnings)
         .chain(first_changed_metric(evidence))
         .chain(commit)
         .collect()

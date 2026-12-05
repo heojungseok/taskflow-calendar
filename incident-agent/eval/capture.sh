@@ -58,7 +58,7 @@ pg_connection_ratio|0.1|false|sum(pg_stat_activity_count) / max(pg_settings_max_
 llm_failures_5m|3.0|false|sum(increase(taskflow_llm_calls_total{outcome="failure"}[5m]))
 demo_cleanup_failures_15m|1.0|false|sum(increase(demo_cleanup_failures_total[15m]))
 http_5xx_per_second|0.05|true|sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
-http_p95_seconds|1.0|true|histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket[5m])))
+http_p95_seconds|1.0|true|histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{uri!~"/api/search/tasks|/api/projects/.+/(weekly-summary|task-recommendations)|UNKNOWN"}[5m])))
 hikari_pending|1.0|true|max(hikaricp_connections_pending)
 jvm_heap_ratio|0.8|true|sum(jvm_memory_used_bytes{area="heap"}) / sum(jvm_memory_max_bytes{area="heap"})
 backend_memory_bytes|1.0e9|true|max(taskflow_container_memory_bytes{service="backend"})

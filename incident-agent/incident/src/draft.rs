@@ -14,6 +14,8 @@ fn suspect_line(suspect: &Suspect) -> String {
     match suspect {
         Suspect::NewError { first, .. } => format!("- 새 에러: {}", first.logger),
         Suspect::IncreasedError { group, .. } => format!("- 늘어난 에러: {}", group.logger),
+        Suspect::NewWarning { group } => format!("- 새 경고: {}", group.logger),
+        Suspect::IncreasedWarning { group, .. } => format!("- 늘어난 경고: {}", group.logger),
         Suspect::FirstChangedMetric { name, .. } => format!("- 가장 먼저 변한 지표: {name}"),
         Suspect::RelatedCommit { sha } => format!("- 관련 커밋: {sha}"),
     }

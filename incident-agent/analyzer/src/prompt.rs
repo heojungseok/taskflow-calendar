@@ -126,6 +126,17 @@ fn describe_suspect(suspect: &Suspect) -> String {
             mask_log(&group.fingerprint),
             group.count
         ),
+        Suspect::NewWarning { group } => format!(
+            "용의: 새 경고 {} ({}회, {}부터)",
+            mask_log(&group.fingerprint),
+            group.count,
+            group.first_seen_unix
+        ),
+        Suspect::IncreasedWarning { group, count_7d } => format!(
+            "용의: 늘어난 경고 {} ({}회, 최근 7일 {count_7d}회)",
+            mask_log(&group.fingerprint),
+            group.count
+        ),
         Suspect::FirstChangedMetric {
             name,
             changed_at_unix,

@@ -39,7 +39,7 @@ pub(crate) const METRICS: [MetricSpec; 10] = [
     },
     MetricSpec {
         name: "http_p95_seconds",
-        query: "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket[5m])))",
+        query: r#"histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{uri!~"/api/search/tasks|/api/projects/.+/(weekly-summary|task-recommendations)|UNKNOWN"}[5m])))"#,
         floor: 1.0,
         rises_only: true,
     },
@@ -62,3 +62,26 @@ pub(crate) const METRICS: [MetricSpec; 10] = [
         rises_only: true,
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LLM_EXCLUDED: &str = r#"uri!~"/api/search/tasks|/api/projects/.+/(weekly-summary|task-recommendations)|UNKNOWN""#;
+
+    #[test]
+    fn g3_p95는_grafana_지연_알림과_같은_llm_경로를_뺀다() {
+        let p95 = METRICS
+            .iter()
+            .find(|spec| spec.name == "http_p95_seconds")
+            .unwrap();
+        let alerts = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../deploy/grafana/provisioning/alerting/taskflow.yml"
+        ))
+        .unwrap();
+
+        assert!(p95.query.contains(LLM_EXCLUDED), "{}", p95.query);
+        assert!(alerts.contains(LLM_EXCLUDED));
+    }
+}

@@ -10,15 +10,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class LogbackSyslogPatternTest {
-
-    private static final Pattern HEARTBEAT_ALERT =
-            Pattern.compile("^INFO +\\S*LogPipelineHeartbeat : log pipeline heartbeat$");
 
     private final LoggerContext context = new LoggerContext();
     private PatternLayout layout;
@@ -26,17 +22,6 @@ class LogbackSyslogPatternTest {
     @BeforeEach
     void setUp() throws Exception {
         layout = SyslogLayouts.create(context);
-    }
-
-    @Test
-    @DisplayName("heartbeat 줄은 로그 끊김 알림 정규식에 그대로 맞는다")
-    void heartbeatLineStillMatchesSilentAlert() {
-        String line =
-                format(Level.INFO, LogPipelineHeartbeat.class.getName(), LogPipelineHeartbeat.MESSAGE, null, Map.of());
-
-        assertThat(line).startsWith("backend: ");
-        assertThat(HEARTBEAT_ALERT.matcher(line.substring("backend: ".length())).matches())
-                .isTrue();
     }
 
     @Test

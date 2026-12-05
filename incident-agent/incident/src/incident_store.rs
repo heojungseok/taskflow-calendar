@@ -80,6 +80,14 @@ pub(crate) fn set_nature(conn: &Connection, id: u64, nature: Nature) -> Res<()> 
     Ok(())
 }
 
+pub(crate) fn set_degraded(conn: &Connection, id: u64) -> Res<()> {
+    conn.execute(
+        "INSERT INTO incident_degraded(incident) VALUES (?1)",
+        [db(id)?],
+    )?;
+    Ok(())
+}
+
 fn scope_text(scope: DeployScope) -> &'static str {
     match scope {
         DeployScope::Frontend => "frontend",
@@ -196,7 +204,10 @@ pub(crate) fn restart_candidates(conn: &Connection) -> Res<Vec<Candidate>> {
     let mut statement = conn.prepare(
         "SELECT i.id, MIN(a.received_at), MIN(a.starts_at), n.nature FROM incidents i \
          JOIN alerts a ON a.incident = i.id \
-         LEFT JOIN incident_natures n ON n.incident = i.id WHERE i.grounded = 1 GROUP BY i.id \
+         LEFT JOIN incident_natures n ON n.incident = i.id \
+         WHERE i.grounded = 1 \
+         AND NOT EXISTS (SELECT 1 FROM incident_degraded d WHERE d.incident = i.id) \
+         GROUP BY i.id \
          HAVING SUM(a.resolved = 0) > 0 \
          AND SUM(a.service IN ('backend', 'postgres', 'redis', 'nginx')) > 0 ORDER BY i.id",
     )?;

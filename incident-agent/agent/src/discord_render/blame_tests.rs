@@ -56,3 +56,21 @@ fn p1_관찰_중이면_관찰이_끝난_뒤_판정한다고_보여_준다() {
 fn d3_배포_탓이_아니면_따로_보여_주지_않는다() {
     assert!(!shown(Blame::NotDeploy, None).contains("배포 탓"));
 }
+
+#[test]
+fn f10_기능_저하_사건은_복구_조치_없이_안내만_한다고_보여_준다() {
+    let mut report = report(&[alert("backend", T0)], true);
+    report.degraded = true;
+
+    let text = render(
+        &Notice::Incident {
+            incident: 7,
+            report,
+        },
+        None,
+    )
+    .text;
+
+    assert!(text.contains("기능 저하"), "{text}");
+    assert!(text.contains("복구 조치 없이"), "{text}");
+}
