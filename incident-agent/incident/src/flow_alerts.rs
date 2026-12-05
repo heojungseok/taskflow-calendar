@@ -34,20 +34,13 @@ pub(crate) fn alerts_received(
                 }
                 commands.extend(recurrence(conn, settings, incident, now)?);
             }
-            None if !tracked => {
-                match alerts_store::ongoing_incident_of_service(conn, &alert, now, MERGE_SECS)? {
-                    Some(incident) => {
-                        alerts_store::insert(conn, &alert, now, Some(incident), None, false)?;
-                        record(
-                            conn,
-                            now,
-                            "merged",
-                            &format!("{} → incident {incident}", alert.name),
-                        )?;
-                    }
-                    None => fresh.push(alert),
+            None if !tracked => match join(conn, &alert, now)? {
+                Joined::Batch => {}
+                Joined::Incident(incident) => {
+                    commands.push(Command::Post(Notice::AlertJoined { incident, alert }));
                 }
-            }
+                Joined::No => fresh.push(alert),
+            },
             None => {}
         }
     }
@@ -55,6 +48,37 @@ pub(crate) fn alerts_received(
         commands.push(admit(conn, settings, fresh, now)?);
     }
     Ok(commands)
+}
+
+enum Joined {
+    Batch,
+    Incident(u64),
+    No,
+}
+
+fn join(conn: &Connection, alert: &Alert, now: u64) -> Res<Joined> {
+    if let Some(batch) = alerts_store::analyzing_batch_of_service(conn, alert)? {
+        alerts_store::insert(conn, alert, now, None, Some(batch), false)?;
+        record(
+            conn,
+            now,
+            "merged",
+            &format!("{} → batch {batch}", alert.name),
+        )?;
+        return Ok(Joined::Batch);
+    }
+    let Some(incident) = alerts_store::ongoing_incident_of_service(conn, alert, now, MERGE_SECS)?
+    else {
+        return Ok(Joined::No);
+    };
+    alerts_store::insert(conn, alert, now, Some(incident), None, false)?;
+    record(
+        conn,
+        now,
+        "merged",
+        &format!("{} → incident {incident}", alert.name),
+    )?;
+    Ok(Joined::Incident(incident))
 }
 
 fn admit(conn: &Connection, settings: &Settings, fresh: Vec<Alert>, now: u64) -> Res<Command> {
@@ -180,6 +204,7 @@ pub(crate) fn analyzed(
         incident_store::set_nature(conn, incident, report.nature)?;
         for alert in members {
             alerts_store::attach(conn, batch, alert, incident)?;
+            alerts_store::attach_joined(conn, batch, alert.service.as_str(), incident)?;
         }
         let judged = if report.degraded {
             incident_store::set_degraded(conn, incident)?;

@@ -100,6 +100,19 @@ pub(crate) fn recurrence_of(
     found.map(up).transpose()
 }
 
+pub(crate) fn analyzing_batch_of_service(conn: &Connection, alert: &Alert) -> Res<Option<u64>> {
+    let found: Option<i64> = conn
+        .query_row(
+            "SELECT b.id FROM batches b JOIN alerts a ON a.batch = b.id \
+             WHERE b.consumed = 0 AND a.service = ?1 AND a.resolved = 0 \
+             ORDER BY b.id DESC LIMIT 1",
+            [alert.service.as_str()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    found.map(up).transpose()
+}
+
 pub(crate) fn ongoing_incident_of_service(
     conn: &Connection,
     alert: &Alert,
@@ -109,14 +122,30 @@ pub(crate) fn ongoing_incident_of_service(
     let found: Option<i64> = conn
         .query_row(
             "SELECT i.id FROM incidents i JOIN alerts a ON a.incident = i.id \
-             WHERE a.service = ?1 AND ?2 - i.opened_at <= ?3 \
-             GROUP BY i.id HAVING SUM(a.resolved = 0) > 0 \
+             LEFT JOIN incident_natures n ON n.incident = i.id \
+             WHERE ?2 - i.opened_at <= ?3 \
+             AND NOT EXISTS (SELECT 1 FROM incident_degraded d WHERE d.incident = i.id) \
+             AND (n.nature IS NULL OR n.nature != 'periodic') \
+             GROUP BY i.id HAVING SUM(a.resolved = 0) > 0 AND SUM(a.service = ?1) > 0 \
              ORDER BY i.id DESC LIMIT 1",
             params![alert.service.as_str(), db(now)?, db(window_secs)?],
             |r| r.get(0),
         )
         .optional()?;
     found.map(up).transpose()
+}
+
+pub(crate) fn attach_joined(
+    conn: &Connection,
+    batch: u64,
+    service: &str,
+    incident: u64,
+) -> Res<()> {
+    conn.execute(
+        "UPDATE alerts SET incident = ?1 WHERE batch = ?2 AND service = ?3 AND incident IS NULL",
+        params![db(incident)?, db(batch)?, service],
+    )?;
+    Ok(())
 }
 
 pub(crate) fn new_batch(conn: &Connection, now: u64, day: u64) -> Res<u64> {

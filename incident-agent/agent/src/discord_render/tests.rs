@@ -293,6 +293,20 @@ fn 열린_제안이_없는_승인은_사건_번호와_이유를_알린다() {
     assert!(message.buttons.is_empty());
 }
 
+#[test]
+fn g9_사건에_붙은_알림은_사건_번호와_알림_이름을_알린다() {
+    let message = render(
+        &Notice::AlertJoined {
+            incident: 11,
+            alert: alert("backend", T0),
+        },
+        None,
+    );
+    assert!(message.text.contains("#11"), "{}", message.text);
+    assert!(message.text.contains("backend"), "{}", message.text);
+    assert!(message.buttons.is_empty());
+}
+
 fn incident_text(nature: analyzer::Nature) -> String {
     let mut report = bare_report();
     report.nature = nature;

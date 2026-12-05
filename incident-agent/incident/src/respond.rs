@@ -116,19 +116,11 @@ pub(crate) fn execution_result(
                 result.finished_at_unix(),
             )?;
             let mut commands = vec![finished, state];
-            let reason = format!("superseded by incident {}", request.incident);
-            for (other, issued_at) in
-                proposal_store::close_open_elsewhere(conn, request.incident, &reason)?
-            {
-                incident_store::mark_action_executed(conn, other, result.finished_at_unix())?;
-                commands.push(state_notice(
-                    other,
-                    issued_at,
-                    ButtonState::Superseded {
-                        by: request.incident,
-                    },
-                ));
-            }
+            commands.extend(supersede_others(
+                conn,
+                request.incident,
+                result.finished_at_unix(),
+            )?);
             Ok(commands)
         }
         Outcome::Rejected { .. } => {
@@ -145,6 +137,18 @@ pub(crate) fn execution_result(
             Ok(vec![finished, state, manual])
         }
     }
+}
+
+fn supersede_others(conn: &Connection, by: u64, finished_at: u64) -> Res<Vec<Command>> {
+    for other in incident_store::ongoing_except(conn, by)? {
+        incident_store::mark_action_executed(conn, other, finished_at)?;
+    }
+    let reason = format!("superseded by incident {by}");
+    let closed = proposal_store::close_open_elsewhere(conn, by, &reason)?;
+    Ok(closed
+        .into_iter()
+        .map(|(other, issued_at)| state_notice(other, issued_at, ButtonState::Superseded { by }))
+        .collect())
 }
 
 pub(crate) fn verdict_given(

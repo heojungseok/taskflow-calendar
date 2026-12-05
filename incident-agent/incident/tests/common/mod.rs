@@ -110,15 +110,28 @@ pub fn analyze_all(
     last_deploy: Option<Deploy>,
     now: u64,
 ) -> Vec<Command> {
+    analyze_all_with(incidents, commands, grounded, last_deploy, now, |_| {})
+}
+
+pub fn analyze_all_with(
+    incidents: &mut Incidents,
+    commands: &[Command],
+    grounded: bool,
+    last_deploy: Option<Deploy>,
+    now: u64,
+    edit: impl Fn(&mut Report),
+) -> Vec<Command> {
     let mut out = Vec::new();
     for command in commands {
         if let Command::Analyze { batch, alerts } = command {
+            let mut reports = reports(alerts, grounded);
+            reports.iter_mut().for_each(&edit);
             out.extend(
                 incidents
                     .handle(
                         Event::Analyzed {
                             batch: *batch,
-                            reports: reports(alerts, grounded),
+                            reports,
                             last_deploy: last_deploy.clone(),
                         },
                         now,

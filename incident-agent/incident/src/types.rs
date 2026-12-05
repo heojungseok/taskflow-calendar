@@ -121,6 +121,10 @@ pub enum Notice {
     NoOpenProposal {
         incident: u64,
     },
+    AlertJoined {
+        incident: u64,
+        alert: Alert,
+    },
 }
 
 #[derive(Debug, Clone)]

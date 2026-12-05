@@ -279,6 +279,26 @@ fn alert_resolved_before_ten_minutes_after_restart_gets_no_rollback() {
 }
 
 #[test]
+fn g8_alert_resolved_twelve_minutes_after_the_action_is_not_a_recurrence() {
+    let (mut incidents, restarted_at) = restarted_incident(Some(DeployScope::Backend));
+    incidents
+        .handle(
+            Event::AlertsResolved(vec![alert("backend", T0)]),
+            restarted_at + 720,
+        )
+        .unwrap();
+
+    let tick = incidents.handle(Event::Tick, restarted_at + 900).unwrap();
+
+    assert_eq!(rollback_target(&tick), None);
+    assert!(
+        !tick
+            .iter()
+            .any(|c| matches!(c, Command::Post(Notice::ManualOnly { .. })))
+    );
+}
+
+#[test]
 fn unsettled_alert_after_restart_proposes_rollback_only_once() {
     let (mut incidents, restarted_at) = restarted_incident(Some(DeployScope::Backend));
 
