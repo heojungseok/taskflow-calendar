@@ -34,7 +34,7 @@ final class ReportWriter {
             md.append(featureTable(runner, candidateIds, results));
         }
         if (!concurrency.isEmpty()) {
-            md.append("\n## concurrency (search 동시 요청)\n\n").append(concurrencyTable(concurrency));
+            md.append("\n## concurrency (동시 요청)\n\n").append(concurrencyTable(concurrency));
         }
         return md.toString();
     }
@@ -133,13 +133,14 @@ final class ReportWriter {
     }
 
     private static String concurrencyTable(List<ConcurrencyResult> concurrency) {
-        List<String> headers = List.of("candidate", "동시 요청", "성공", "wall ms", "요청별 지연 ms", "실패 코드");
+        List<String> headers = List.of("candidate", "기능", "동시 요청", "성공", "wall ms", "요청별 지연 ms", "실패 코드");
         List<List<String>> rows = new ArrayList<>();
         for (ConcurrencyResult result : concurrency) {
             Map<String, Integer> counts = new LinkedHashMap<>();
             result.errors().forEach(code -> counts.merge(code, 1, Integer::sum));
             rows.add(List.of(
                     result.candidateId(),
+                    result.feature(),
                     String.valueOf(result.requests()),
                     String.valueOf(result.successes()),
                     String.valueOf(result.wallMs()),

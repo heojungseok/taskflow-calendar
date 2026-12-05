@@ -5,7 +5,12 @@ import java.util.List;
 import java.util.Set;
 
 record BakeoffConfig(
-        List<String> ollamaModels, String ollamaBaseUrl, Set<String> features, int repeat, int concurrency) {
+        List<String> ollamaModels,
+        String ollamaBaseUrl,
+        Set<String> features,
+        int repeat,
+        List<Integer> concurrency,
+        String concurrencyFeature) {
 
     static final String DEFAULT_OLLAMA_MODELS = "hf.co/unsloth/gemma-4-E2B-it-GGUF:Q4_K_M,"
             + "hf.co/unsloth/Qwen3.5-4B-GGUF:Q4_K_M,hf.co/unsloth/Phi-4-mini-instruct-GGUF:Q4_K_M";
@@ -17,13 +22,14 @@ record BakeoffConfig(
                 env("LLM_BAKEOFF_OLLAMA_BASE_URL", "http://localhost:11434"),
                 Set.copyOf(csv(env("LLM_BAKEOFF_FEATURES", DEFAULT_FEATURES))),
                 Math.max(1, Integer.parseInt(env("LLM_BAKEOFF_REPEAT", "1"))),
-                Math.max(0, Integer.parseInt(env("LLM_BAKEOFF_CONCURRENCY", "3"))));
+                levels(env("LLM_BAKEOFF_CONCURRENCY", "3")),
+                env("LLM_BAKEOFF_CONCURRENCY_FEATURE", "search"));
     }
 
     @Override
     public String toString() {
-        return "BakeoffConfig[ollamaModels=%s, ollamaBaseUrl=%s, features=%s, repeat=%d, concurrency=%d]"
-                .formatted(ollamaModels, ollamaBaseUrl, features, repeat, concurrency);
+        return "BakeoffConfig[ollamaModels=%s, ollamaBaseUrl=%s, features=%s, repeat=%d, concurrency=%s %s]"
+                .formatted(ollamaModels, ollamaBaseUrl, features, repeat, concurrency, concurrencyFeature);
     }
 
     boolean runs(String feature) {
@@ -33,6 +39,17 @@ record BakeoffConfig(
     private static String env(String key, String defaultValue) {
         String value = System.getenv(key);
         return value == null || value.isBlank() ? defaultValue : value.trim();
+    }
+
+    private static List<Integer> levels(String value) {
+        List<Integer> levels = new ArrayList<>();
+        for (String part : csv(value)) {
+            int level = Integer.parseInt(part);
+            if (level > 0) {
+                levels.add(level);
+            }
+        }
+        return levels;
     }
 
     private static List<String> csv(String value) {

@@ -10,6 +10,8 @@ use crate::incident_store::{self, Opening};
 use crate::{Command, Deploy, DeployScope, Notice, ProposedAction, Settings};
 use crate::{alerts_store, draft, flow_blame, proposal_store};
 
+const MERGE_SECS: u64 = 600;
+
 pub(crate) fn alerts_received(
     conn: &Connection,
     settings: &Settings,
@@ -32,7 +34,13 @@ pub(crate) fn alerts_received(
                 }
                 commands.extend(recurrence(conn, settings, incident, now)?);
             }
-            None if !tracked => fresh.push(alert),
+            None if !tracked => match join(conn, &alert, now)? {
+                Joined::Batch => {}
+                Joined::Incident(incident) => {
+                    commands.push(Command::Post(Notice::AlertJoined { incident, alert }));
+                }
+                Joined::No => fresh.push(alert),
+            },
             None => {}
         }
     }
@@ -40,6 +48,37 @@ pub(crate) fn alerts_received(
         commands.push(admit(conn, settings, fresh, now)?);
     }
     Ok(commands)
+}
+
+enum Joined {
+    Batch,
+    Incident(u64),
+    No,
+}
+
+fn join(conn: &Connection, alert: &Alert, now: u64) -> Res<Joined> {
+    if let Some(batch) = alerts_store::analyzing_batch_of_service(conn, alert, now, MERGE_SECS)? {
+        alerts_store::insert(conn, alert, now, None, Some(batch), false)?;
+        record(
+            conn,
+            now,
+            "merged",
+            &format!("{} → batch {batch}", alert.name),
+        )?;
+        return Ok(Joined::Batch);
+    }
+    let Some(incident) = alerts_store::ongoing_incident_of_service(conn, alert, now, MERGE_SECS)?
+    else {
+        return Ok(Joined::No);
+    };
+    alerts_store::insert(conn, alert, now, Some(incident), None, false)?;
+    record(
+        conn,
+        now,
+        "merged",
+        &format!("{} → incident {incident}", alert.name),
+    )?;
+    Ok(Joined::Incident(incident))
 }
 
 fn admit(conn: &Connection, settings: &Settings, fresh: Vec<Alert>, now: u64) -> Res<Command> {
@@ -132,6 +171,7 @@ pub(crate) fn analyzed(
     }
     let day = kst_day(now)?;
     let mut commands = Vec::new();
+    let mut opened: Vec<(u64, Vec<String>)> = Vec::new();
     for mut report in reports {
         let judged_nature = report.nature;
         if report.nature == Nature::Periodic && recent_deploy(last_deploy.as_ref(), settings, now) {
@@ -163,9 +203,16 @@ pub(crate) fn analyzed(
             },
         )?;
         incident_store::set_nature(conn, incident, report.nature)?;
-        for alert in members {
+        for alert in &members {
             alerts_store::attach(conn, batch, alert, incident)?;
         }
+        opened.push((
+            incident,
+            members
+                .iter()
+                .map(|a| a.service.as_str().to_owned())
+                .collect(),
+        ));
         let judged = if report.degraded {
             incident_store::set_degraded(conn, incident)?;
             Vec::new()
@@ -182,6 +229,30 @@ pub(crate) fn analyzed(
         };
         commands.push(Command::Post(Notice::Incident { incident, report }));
         commands.extend(judged);
+    }
+    commands.extend(attach_joined(conn, batch, &opened)?);
+    Ok(commands)
+}
+
+fn attach_joined(
+    conn: &Connection,
+    batch: u64,
+    opened: &[(u64, Vec<String>)],
+) -> Res<Vec<Command>> {
+    let mut commands = Vec::new();
+    for alert in alerts_store::unattached_in_batch(conn, batch)? {
+        let service = alert.service.as_str();
+        let Some((incident, _)) = opened
+            .iter()
+            .find(|(_, services)| services.iter().any(|s| s == service))
+        else {
+            continue;
+        };
+        alerts_store::attach(conn, batch, &alert, *incident)?;
+        commands.push(Command::Post(Notice::AlertJoined {
+            incident: *incident,
+            alert,
+        }));
     }
     Ok(commands)
 }
