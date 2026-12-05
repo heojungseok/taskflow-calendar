@@ -1,7 +1,8 @@
 package com.taskflow.assistant.llm;
 
 import com.taskflow.common.ErrorCode;
-import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
@@ -13,6 +14,7 @@ public class LlmConcurrencyLimiter {
     private static final int SERVICE_UNAVAILABLE = 503;
 
     private final Semaphore semaphore;
+    private final Map<Long, Semaphore> userSemaphores = new ConcurrentHashMap<>();
     private final LlmLimitProperties properties;
 
     public LlmConcurrencyLimiter(LlmLimitProperties properties) {
@@ -20,26 +22,56 @@ public class LlmConcurrencyLimiter {
         this.semaphore = new Semaphore(properties.concurrency(), true);
     }
 
-    public <T> T run(LlmFeature feature, Supplier<T> call) {
-        acquire(feature);
+    public <T> T run(LlmFeature feature, Long userId, Supplier<T> call) {
+        long startedAt = System.nanoTime();
+        long deadline = startedAt + properties.waitFor(feature).toNanos();
+        Semaphore userSemaphore = userId == null ? null : userSemaphore(userId);
+        acquireUser(userSemaphore, startedAt, deadline);
         try {
-            return call.get();
+            acquire(semaphore, startedAt, deadline);
+            try {
+                return call.get();
+            } finally {
+                semaphore.release();
+            }
         } finally {
-            semaphore.release();
+            if (userSemaphore != null) {
+                userSemaphore.release();
+            }
         }
     }
 
-    private void acquire(LlmFeature feature) {
-        Duration wait = properties.waitFor(feature);
-        long startedAt = System.nanoTime();
+    private Semaphore userSemaphore(Long userId) {
+        return userSemaphores.computeIfAbsent(userId, id -> new Semaphore(properties.userConcurrency(), true));
+    }
+
+    private void acquireUser(Semaphore permits, long startedAt, long deadline) {
+        if (permits == null) {
+            return;
+        }
+        boolean queueFull = permits.availablePermits() == 0 && permits.getQueueLength() >= properties.userConcurrency();
+        if (queueFull || !tryAcquire(permits, deadline)) {
+            throw new LlmUserBusyException(elapsedMs(startedAt));
+        }
+    }
+
+    private static void acquire(Semaphore permits, long startedAt, long deadline) {
+        if (!tryAcquire(permits, deadline)) {
+            throw new LlmCallException(
+                    ErrorCode.LLM_BUSY, "LLM concurrency limit reached", SERVICE_UNAVAILABLE, elapsedMs(startedAt));
+        }
+    }
+
+    private static boolean tryAcquire(Semaphore permits, long deadline) {
         try {
-            if (semaphore.tryAcquire(wait.toMillis(), TimeUnit.MILLISECONDS)) {
-                return;
-            }
+            return permits.tryAcquire(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            return false;
         }
-        long waitedMs = (System.nanoTime() - startedAt) / 1_000_000;
-        throw new LlmCallException(ErrorCode.LLM_BUSY, "LLM concurrency limit reached", SERVICE_UNAVAILABLE, waitedMs);
+    }
+
+    private static long elapsedMs(long startedAt) {
+        return (System.nanoTime() - startedAt) / 1_000_000;
     }
 }

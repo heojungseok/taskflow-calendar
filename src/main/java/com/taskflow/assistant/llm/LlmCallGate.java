@@ -36,22 +36,23 @@ public class LlmCallGate {
 
     public <T> T call(LlmFeature feature, Supplier<T> call) {
         AtomicBoolean entered = new AtomicBoolean();
+        Long userId = currentUserId();
         try {
-            return limiter.run(feature, () -> {
+            return limiter.run(feature, userId, () -> {
                 entered.set(true);
-                consumeUserQuota(feature);
+                consumeUserQuota(feature, userId);
                 return call.get();
             });
         } catch (LlmCallException e) {
             if (!entered.get() && e.getErrorCode() == ErrorCode.LLM_BUSY) {
-                metrics.llmLimited("busy", featureTag(feature));
+                String reason = e instanceof LlmUserBusyException ? "user_busy" : "busy";
+                metrics.llmLimited(reason, featureTag(feature));
             }
             throw e;
         }
     }
 
-    private void consumeUserQuota(LlmFeature feature) {
-        Long userId = currentUserId();
+    private void consumeUserQuota(LlmFeature feature, Long userId) {
         if (userId == null) {
             return;
         }
