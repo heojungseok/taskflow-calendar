@@ -1,4 +1,4 @@
-use crate::model::{ErrorGroup, Evidence, Requests, Suspect, Window};
+use crate::model::{ErrorGroup, Evidence, Requests, Window};
 
 const MIN_COUNT: usize = 5;
 const MULTIPLE: f64 = 5.0;
@@ -9,7 +9,7 @@ pub(crate) fn increased_error(
     seen: Vec<ErrorGroup>,
     evidence: &Evidence,
     window: &Window,
-) -> Option<Suspect> {
+) -> Option<(ErrorGroup, u64)> {
     let hours = window.to_unix.saturating_sub(window.from_unix).max(1) as f64 / 3600.0;
     seen.into_iter()
         .filter_map(|group| {
@@ -21,7 +21,6 @@ pub(crate) fn increased_error(
             grew(&group, count_7d, evidence.requests, hours).then_some((group, count_7d))
         })
         .max_by_key(|(group, _)| group.count)
-        .map(|(group, count_7d)| Suspect::IncreasedError { group, count_7d })
 }
 
 fn grew(group: &ErrorGroup, count_7d: u64, requests: Option<Requests>, hours: f64) -> bool {

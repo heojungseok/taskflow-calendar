@@ -96,7 +96,7 @@ class GrafanaProvisioningConfigTest {
         assertThat(alerts.lines()
                         .filter(line -> line.startsWith("      - uid: taskflow-") && !line.contains("discord"))
                         .count())
-                .isEqualTo(15);
+                .isEqualTo(18);
     }
 
     @Test

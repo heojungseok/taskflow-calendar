@@ -81,6 +81,7 @@ pub struct Report {
     pub analysis: Analysis,
     pub nature: Nature,
     pub blame: Blame,
+    pub degraded: bool,
     pub deploy_summary: Option<String>,
 }
 
@@ -140,6 +141,13 @@ pub enum Suspect {
         most_frequent: Option<ErrorGroup>,
     },
     IncreasedError {
+        group: ErrorGroup,
+        count_7d: u64,
+    },
+    NewWarning {
+        group: ErrorGroup,
+    },
+    IncreasedWarning {
         group: ErrorGroup,
         count_7d: u64,
     },

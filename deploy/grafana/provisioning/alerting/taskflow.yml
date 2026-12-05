@@ -553,3 +553,90 @@ groups:
           - refId: C
             datasourceUid: __expr__
             model: {refId: C, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}, operator: {type: and}, query: {params: [C]}, reducer: {type: last, params: []}, type: query}]}
+
+      - uid: taskflow-backend-warn-surge
+        title: backend warn surge
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        labels:
+          environment: public-demo
+          service: backend
+          severity: warning
+        annotations:
+          __dashboardUid__: taskflow
+          __panelId__: "50"
+          summary: Backend WARN 급증
+          impact: 최근 10분 동안 Backend가 기동 경고와 방문자 요청 오류를 뺀 WARN 로그를 5건 넘게 남겼습니다. 캐시·LLM·임베딩 실패처럼 기능이 줄어든 채 계속 돌고 있을 수 있습니다.
+          action: 'Grafana Explore에서 {service="backend"} |~ "^WARN " 로 메시지를 확인하세요. 같은 문구가 반복되면 그 기능의 외부 의존(Ollama·Redis·Google)부터 보세요.'
+          check_url: /api/auth/session
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: {from: 600, to: 0}
+            model: {refId: A, queryType: instant, expr: 'sum(count_over_time({service="backend"} |~ `^WARN ` !~ `^WARN +(main/|(\S+/)?(org\.hibernate\.orm\.jdbc\.error|\S*(GlobalExceptionHandler|GoogleOAuthController|DemoIpLimiter|LlmUserQuota)) )` [10m])) or vector(0)'}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [4]}, operator: {type: and}, query: {params: [C]}, reducer: {type: last, params: []}, type: query}]}
+
+      - uid: taskflow-backend-5xx
+        title: backend 5xx
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        labels:
+          environment: public-demo
+          service: backend
+          severity: warning
+        annotations:
+          __dashboardUid__: taskflow
+          __panelId__: "4"
+          summary: Backend 5xx 응답
+          impact: 최근 10분 동안 nginx가 5xx 응답을 3건 넘게 돌려줬습니다(backend가 죽어 생긴 502 포함). 사용자 요청이 실패하고 있습니다.
+          action: 'Grafana Explore에서 {service="backend"} |~ "^ERROR " 로 같은 시각의 오류 로그를 보고, 줄 끝 traceId= 값으로 같은 요청의 로그를 이어서 보세요.'
+          check_url: /api/auth/session
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: {from: 600, to: 0}
+            model: {refId: A, queryType: instant, expr: 'sum(count_over_time({service="nginx"} | json | __error__="" | status >= 500 [10m])) or vector(0)'}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [2]}, operator: {type: and}, query: {params: [C]}, reducer: {type: last, params: []}, type: query}]}
+
+      - uid: taskflow-backend-latency
+        title: backend latency
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        labels:
+          environment: public-demo
+          service: backend
+          severity: warning
+        annotations:
+          __dashboardUid__: taskflow
+          __panelId__: "3"
+          summary: Backend 응답 지연
+          impact: 최근 10분 동안 LLM 기능을 뺀 요청의 p95가 2초를 넘었습니다(요청 5건 이상일 때만 봅니다). 사용자가 느린 응답을 겪고 있습니다.
+          action: 'DB 연결 수·Hikari 대기·JVM 힙 패널을 같은 시각으로 보고, 느린 경로는 Explore에서 http_server_requests_seconds를 uri별로 나눠 보세요.'
+          check_url: /api/auth/session
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model: {refId: A, expr: '(histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{uri!~"/api/search/tasks|/api/projects/.+/(weekly-summary|task-recommendations)|UNKNOWN"}[10m]))) and on() (sum(increase(http_server_requests_seconds_count{uri!~"/api/search/tasks|/api/projects/.+/(weekly-summary|task-recommendations)|UNKNOWN"}[10m])) >= 5)) or on() vector(0)', instant: true}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [2]}, operator: {type: and}, query: {params: [C]}, reducer: {type: last, params: []}, type: query}]}

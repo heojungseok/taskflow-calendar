@@ -38,6 +38,8 @@ pub(crate) fn suspect_text(suspect: &Suspect) -> String {
     match suspect {
         Suspect::NewError { first, .. } => error_text("새 오류", first),
         Suspect::IncreasedError { group, .. } => error_text("늘어난 오류", group),
+        Suspect::NewWarning { group } => error_text("새 경고", group),
+        Suspect::IncreasedWarning { group, .. } => error_text("늘어난 경고", group),
         Suspect::FirstChangedMetric { name, .. } => format!("먼저 바뀐 지표: {}", safe(name)),
         Suspect::RelatedCommit { sha } => {
             format!(
@@ -46,6 +48,10 @@ pub(crate) fn suspect_text(suspect: &Suspect) -> String {
             )
         }
     }
+}
+
+pub(crate) fn degraded_text() -> &'static str {
+    "기능 저하: 복구 조치 없이 안내만 합니다. 반복되는 WARN 문구의 외부 의존부터 확인하세요"
 }
 
 pub(crate) fn nature_text(nature: Nature) -> &'static str {

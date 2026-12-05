@@ -19,6 +19,7 @@ mod ports;
 mod prompt;
 mod stack;
 mod triage;
+mod warn_suspects;
 
 pub use analysis::ANSWER_SCHEMA;
 pub use fingerprint::{LogPattern, log_pattern};

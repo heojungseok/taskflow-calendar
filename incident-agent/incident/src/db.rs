@@ -79,6 +79,10 @@ const NATURES: &str = "CREATE TABLE IF NOT EXISTS incident_natures(\
     nature TEXT NOT NULL\
 );";
 
+const DEGRADED: &str = "CREATE TABLE IF NOT EXISTS incident_degraded(\
+    incident INTEGER PRIMARY KEY REFERENCES incidents(id)\
+);";
+
 const BLAMES: &str = "CREATE TABLE IF NOT EXISTS incident_blames(\
     incident INTEGER PRIMARY KEY REFERENCES incidents(id),\
     state TEXT NOT NULL,\
@@ -96,6 +100,7 @@ pub(crate) fn prepare(conn: &Connection) -> Res<()> {
         other => return Err(Fail::Schema(other)),
     }
     conn.execute_batch(NATURES)?;
+    conn.execute_batch(DEGRADED)?;
     Ok(conn.execute_batch(BLAMES)?)
 }
 
