@@ -65,10 +65,20 @@ pub enum Event {
         verdict: Verdict,
     },
     ApprovalRequested(Approval),
+    DeploySettled(Deploy),
     ExecutionResult(ActionResult),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ButtonState {
+    Processing,
+    Done { outcome: Outcome },
+    Reopened,
+    Expired,
+}
+
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
 pub enum Notice {
     Incident {
         incident: u64,
@@ -79,6 +89,20 @@ pub enum Notice {
         incident: u64,
         action: ProposedAction,
         issued_at_unix: u64,
+    },
+    Choice {
+        incident: u64,
+        target_sha: GitSha,
+        issued_at_unix: u64,
+    },
+    Rejudged {
+        incident: u64,
+        blame: analyzer::Blame,
+    },
+    ProposalState {
+        incident: u64,
+        issued_at_unix: u64,
+        state: ButtonState,
     },
     ManualOnly {
         incident: u64,

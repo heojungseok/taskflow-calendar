@@ -13,6 +13,7 @@ pub(crate) struct Expired {
     pub(crate) incident: u64,
     pub(crate) action: ProposedAction,
     pub(crate) reoffers: u32,
+    pub(crate) issued_at: u64,
 }
 
 pub(crate) struct RequestRow {
@@ -20,6 +21,7 @@ pub(crate) struct RequestRow {
     pub(crate) incident: u64,
     pub(crate) action: ProposedAction,
     pub(crate) answered: bool,
+    pub(crate) issued_at: u64,
 }
 
 pub(crate) fn parts(action: &ProposedAction) -> (&'static str, Option<&str>) {
@@ -83,7 +85,7 @@ pub(crate) fn outstanding_restart(conn: &Connection, now: u64) -> Res<bool> {
 
 pub(crate) fn expired_open(conn: &Connection, now: u64) -> Res<Vec<Expired>> {
     let sql = format!(
-        "SELECT id, incident, kind, target_sha, reoffers FROM proposals \
+        "SELECT id, incident, kind, target_sha, reoffers, issued_at FROM proposals \
          WHERE state = 'open' AND button_deadline < ?1 AND {UNRESOLVED} ORDER BY id"
     );
     let mut statement = conn.prepare(&sql)?;
@@ -94,16 +96,18 @@ pub(crate) fn expired_open(conn: &Connection, now: u64) -> Res<Vec<Expired>> {
             r.get::<_, String>(2)?,
             r.get(3)?,
             r.get(4)?,
+            col(r, 5)?,
         ))
     })?;
     let mut expired = Vec::new();
     for row in rows {
-        let (id, incident, kind, sha, reoffers) = row?;
+        let (id, incident, kind, sha, reoffers, issued_at) = row?;
         expired.push(Expired {
             id,
             incident,
             action: action_from(&kind, sha)?,
             reoffers,
+            issued_at,
         });
     }
     Ok(expired)
@@ -113,6 +117,29 @@ pub(crate) fn close(conn: &Connection, id: u64, outcome: &str) -> Res<()> {
     conn.execute(
         "UPDATE proposals SET state = 'closed', outcome = ?2 WHERE id = ?1",
         params![db(id)?, outcome],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn supersede_siblings(
+    conn: &Connection,
+    incident: u64,
+    issued_at: u64,
+    keep: u64,
+) -> Res<()> {
+    conn.execute(
+        "UPDATE proposals SET state = 'closed', outcome = 'superseded' \
+         WHERE incident = ?1 AND issued_at = ?2 AND id != ?3 AND state = 'open'",
+        params![db(incident)?, db(issued_at)?, db(keep)?],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn reopen_siblings(conn: &Connection, incident: u64, issued_at: u64) -> Res<()> {
+    conn.execute(
+        "UPDATE proposals SET state = 'open', outcome = NULL \
+         WHERE incident = ?1 AND issued_at = ?2 AND state = 'closed' AND outcome = 'superseded'",
+        params![db(incident)?, db(issued_at)?],
     )?;
     Ok(())
 }
@@ -147,7 +174,7 @@ pub(crate) fn mark_pending(
 pub(crate) fn request(conn: &Connection, request_id: &str) -> Res<Option<RequestRow>> {
     let row = conn
         .query_row(
-            "SELECT r.proposal, p.incident, p.kind, p.target_sha, r.outcome IS NOT NULL \
+            "SELECT r.proposal, p.incident, p.kind, p.target_sha, r.outcome IS NOT NULL, p.issued_at \
              FROM requests r JOIN proposals p ON p.id = r.proposal WHERE r.request_id = ?1",
             [request_id],
             |r| {
@@ -157,16 +184,18 @@ pub(crate) fn request(conn: &Connection, request_id: &str) -> Res<Option<Request
                     r.get::<_, String>(2)?,
                     r.get(3)?,
                     r.get::<_, bool>(4)?,
+                    col(r, 5)?,
                 ))
             },
         )
         .optional()?;
-    row.map(|(proposal, incident, kind, sha, answered)| {
+    row.map(|(proposal, incident, kind, sha, answered, issued_at)| {
         Ok(RequestRow {
             proposal,
             incident,
             action: action_from(&kind, sha)?,
             answered,
+            issued_at,
         })
     })
     .transpose()
@@ -191,4 +220,13 @@ pub(crate) fn close_open_restarts(conn: &Connection, outcome: &str) -> Res<Vec<u
         incidents.push(row?);
     }
     Ok(incidents)
+}
+
+pub(crate) fn rollback_executed(conn: &Connection, incident: u64) -> Res<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM proposals WHERE incident = ?1 AND kind = 'rollback' \
+         AND state = 'closed' AND outcome = 'executed')",
+        [db(incident)?],
+        |r| r.get(0),
+    )?)
 }

@@ -1,5 +1,5 @@
 use analyzer::{
-    Analysis, Confidence, ErrorGroup, Missing, Nature, SkipReason, Suspect, Trail, Window,
+    Analysis, Blame, Confidence, ErrorGroup, Missing, Nature, SkipReason, Suspect, Trail, Window,
 };
 
 const MARKDOWN: &str = "\\*_~`|#[]()<>@";
@@ -192,4 +192,19 @@ fn query_escape(text: &str) -> String {
             }
         })
         .collect()
+}
+
+pub(crate) fn blame_text(blame: &Blame, summary: Option<&str>) -> Vec<String> {
+    let head = match blame {
+        Blame::NotDeploy => return Vec::new(),
+        Blame::Certain => "배포 탓: 확실. 재시작 없이 되돌리기를 제안합니다".to_owned(),
+        Blame::Pending { .. } => "배포 탓: 관찰이 끝나면 판정합니다".to_owned(),
+        Blame::Ambiguous { unmet } => {
+            let names: Vec<&str> = unmet.iter().map(|c| c.label()).collect();
+            format!("배포 탓: 애매(못 넘은 조건: {})", names.join(", "))
+        }
+    };
+    let mut lines = vec![head];
+    lines.extend(summary.map(|text| format!("모델 요약: {}", safe(text))));
+    lines
 }

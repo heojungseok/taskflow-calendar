@@ -1,13 +1,13 @@
 use super::*;
 
-const A: &str = "1f2a9320000000000000000000000000000000ab";
-const B: &str = "e48a8e1a0ec361934fd097afaa9ddd0e48cb0c69";
+pub(crate) const A: &str = "1f2a9320000000000000000000000000000000ab";
+pub(crate) const B: &str = "e48a8e1a0ec361934fd097afaa9ddd0e48cb0c69";
 const C: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const F: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-type R = (&'static str, &'static str, &'static str);
+pub(crate) type R = (&'static str, &'static str, &'static str);
 
-fn journal(rows: &[R]) -> Journal {
+pub(crate) fn journal(rows: &[R]) -> Journal {
     let body: Vec<String> = rows
         .iter()
         .map(|(sha, status, scope)| {
@@ -23,13 +23,13 @@ fn target(rows: &[R]) -> Option<String> {
         .map(|r| r.target.as_str().to_owned())
 }
 
-const RELEASE: [R; 3] = [
+pub(crate) const RELEASE: [R; 3] = [
     (B, "deployment-running", "backend"),
     (B, "observing", "backend"),
     (B, "success", "backend"),
 ];
 
-fn with_before(before: &[R], release: &[R]) -> Vec<R> {
+pub(crate) fn with_before(before: &[R], release: &[R]) -> Vec<R> {
     [before, release].concat()
 }
 

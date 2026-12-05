@@ -1,6 +1,6 @@
 use crate::evidence_lines::{EvidenceLine, collect, truncate};
 use crate::mask::{clean, mask_log, mask_message};
-use crate::model::{Alert, Evidence, Missing, Suspect};
+use crate::model::{Alert, Blame, Condition, Evidence, Missing, Suspect};
 
 const MAX_PROMPT_CHARS: usize = 6_000;
 const MAX_ALERT_NAMES_CHARS: usize = 200;
@@ -22,7 +22,12 @@ pub(crate) struct Prompt {
     pub(crate) lines: Vec<EvidenceLine>,
 }
 
-pub(crate) fn build(alerts: &[Alert], evidence: &Evidence, suspects: &[Suspect]) -> Prompt {
+pub(crate) fn build(
+    alerts: &[Alert],
+    evidence: &Evidence,
+    suspects: &[Suspect],
+    blame: &Blame,
+) -> Prompt {
     let all = collect(evidence, suspects);
     if all.is_empty() {
         return Prompt {
@@ -37,8 +42,9 @@ pub(crate) fn build(alerts: &[Alert], evidence: &Evidence, suspects: &[Suspect])
     );
     let suspect_text: Vec<String> = suspects.iter().map(describe_suspect).collect();
     let tail = format!(
-        "{EVIDENCE_END}\n{}{REPEATED_INSTRUCTIONS}",
-        join_lines(&suspect_text)
+        "{EVIDENCE_END}\n{}{}{REPEATED_INSTRUCTIONS}",
+        join_lines(&suspect_text),
+        deploy_paragraph(blame, evidence)
     );
     let fixed = head.chars().count() + tail.chars().count() + OMIT_LINE_ROOM;
     let budget = MAX_PROMPT_CHARS.saturating_sub(fixed);
@@ -132,4 +138,20 @@ fn describe_suspect(suspect: &Suspect) -> String {
         Suspect::RelatedCommit { sha } => format!("용의: 관련 커밋 {sha}"),
     };
     truncate(&text, MAX_SUSPECT_CHARS)
+}
+
+fn deploy_paragraph(blame: &Blame, evidence: &Evidence) -> String {
+    let Blame::Ambiguous { unmet } = blame else {
+        return String::new();
+    };
+    let names: Vec<&str> = unmet.iter().map(|c| Condition::label(*c)).collect();
+    let ran = evidence
+        .deploy
+        .as_ref()
+        .and_then(|deploy| deploy.target_ran_secs)
+        .map_or("모름".to_owned(), |secs| format!("{}시간", secs / 3_600));
+    format!(
+        "배포 판정: 애매. 못 넘은 조건: {}. 되돌릴 대상 이미지 가동: {ran}. 이 배포가 원인일 가능성을 deploy_summary에 한 문장으로 쓰라.\n",
+        names.join(", ")
+    )
 }

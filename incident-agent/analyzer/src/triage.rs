@@ -1,13 +1,14 @@
 use std::collections::BTreeSet;
 
 use crate::analysis::analyze;
+use crate::blame::blame_of;
 use crate::commit::related_commit;
 use crate::grouping::group_alerts;
 use crate::known::match_known;
 use crate::metric::first_changed_metric;
 use crate::model::{
-    Alert, Analysis, Evidence, Knowledge, Missing, Report, Service, SkipReason, Suspect, Trail,
-    Window,
+    Alert, Analysis, Blame, Evidence, Knowledge, Missing, Report, Service, SkipReason, Suspect,
+    Trail, Window,
 };
 use crate::nature::nature_of;
 use crate::new_error::{can_judge_new, error_suspects};
@@ -42,15 +43,18 @@ fn report_for(
     let (collected, window) = collect_evidence(&alerts, source, clock);
     let known_incident = match_known(knowledge, &collected);
     let suspects = suspects_for(&collected, &window);
-    let (analysis, sent_lines) = if known_incident
+    let nature = nature_of(&collected, &suspects);
+    let blame = blame_of(&collected, &suspects, nature);
+    let (analysis, summary, sent_lines) = if known_incident
         .as_ref()
         .is_some_and(|known| !known.visitor_triggerable)
     {
-        (Analysis::Skipped(SkipReason::KnownIncident), 0)
+        (Analysis::Skipped(SkipReason::KnownIncident), None, 0)
     } else {
-        let prompt = prompt::build(&alerts, &collected, &suspects);
+        let prompt = prompt::build(&alerts, &collected, &suspects, &blame);
         analysis_for(model, &prompt, calls)
     };
+    let deploy_summary = summary.filter(|_| matches!(blame, Blame::Ambiguous { .. }));
     Report {
         trail: Trail {
             window,
@@ -58,23 +62,30 @@ fn report_for(
             sent_lines,
         },
         analysis,
+        deploy_summary,
         known_incident,
-        nature: nature_of(&collected, &suspects),
+        blame,
+        nature,
         suspects,
         missing: collected.missing,
         alerts,
     }
 }
 
-fn analysis_for(model: &impl Model, prompt: &Prompt, calls: &mut usize) -> (Analysis, usize) {
+fn analysis_for(
+    model: &impl Model,
+    prompt: &Prompt,
+    calls: &mut usize,
+) -> (Analysis, Option<String>, usize) {
     if prompt.lines.is_empty() {
-        return (Analysis::Skipped(SkipReason::NoEvidence), 0);
+        return (Analysis::Skipped(SkipReason::NoEvidence), None, 0);
     }
     if *calls >= MAX_MODEL_CALLS {
-        return (Analysis::Skipped(SkipReason::CallLimit), 0);
+        return (Analysis::Skipped(SkipReason::CallLimit), None, 0);
     }
     *calls += 1;
-    (analyze(model, prompt), prompt.lines.len())
+    let (analysis, summary) = analyze(model, prompt);
+    (analysis, summary, prompt.lines.len())
 }
 
 fn collect_evidence(

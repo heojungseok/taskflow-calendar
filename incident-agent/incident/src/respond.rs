@@ -4,7 +4,7 @@ use rusqlite::Connection;
 use crate::audit::{outcome_text, record};
 use crate::error::Res;
 use crate::proposal::Proposal;
-use crate::{Approval, Command, Notice, ProposedAction, Settings, Verdict};
+use crate::{Approval, ButtonState, Command, Notice, ProposedAction, Settings, Verdict};
 use crate::{draft, incident_store, proposal_store};
 
 pub(crate) fn approval_requested(
@@ -40,7 +40,26 @@ pub(crate) fn approval_requested(
         request.request_id().as_str(),
         request.expires_at_unix(),
     )?;
-    Ok(vec![Command::WriteRequest(request)])
+    proposal_store::supersede_siblings(
+        conn,
+        approval.incident,
+        approval.button_issued_at_unix,
+        id,
+    )?;
+    let processing = state_notice(
+        approval.incident,
+        approval.button_issued_at_unix,
+        ButtonState::Processing,
+    );
+    Ok(vec![Command::WriteRequest(request), processing])
+}
+
+fn state_notice(incident: u64, issued_at_unix: u64, state: ButtonState) -> Command {
+    Command::Post(Notice::ProposalState {
+        incident,
+        issued_at_unix,
+        state,
+    })
 }
 
 pub(crate) fn execution_result(
@@ -54,7 +73,7 @@ pub(crate) fn execution_result(
         if matches!(result.outcome(), Outcome::Executed {}) {
             let closed = proposal_store::close_open_restarts(conn, &text)?;
             for incident in closed {
-                incident_store::mark_restart_executed(conn, incident, result.finished_at_unix())?;
+                incident_store::mark_action_executed(conn, incident, result.finished_at_unix())?;
             }
         }
         return Ok(vec![Command::Post(Notice::AutoRestart {
@@ -81,21 +100,27 @@ pub(crate) fn execution_result(
             ProposedAction::RestartBackend => None,
         },
     });
+    let button = match result.outcome() {
+        Outcome::Rejected { .. } => ButtonState::Reopened,
+        done => ButtonState::Done {
+            outcome: done.clone(),
+        },
+    };
+    let state = state_notice(request.incident, request.issued_at, button);
     match result.outcome() {
         Outcome::Executed {} => {
             proposal_store::close(conn, request.proposal, &text)?;
-            if request.action == ProposedAction::RestartBackend {
-                incident_store::mark_restart_executed(
-                    conn,
-                    request.incident,
-                    result.finished_at_unix(),
-                )?;
-            }
-            Ok(vec![finished])
+            incident_store::mark_action_executed(
+                conn,
+                request.incident,
+                result.finished_at_unix(),
+            )?;
+            Ok(vec![finished, state])
         }
         Outcome::Rejected { .. } => {
             proposal_store::reopen(conn, request.proposal, &text)?;
-            Ok(vec![finished])
+            proposal_store::reopen_siblings(conn, request.incident, request.issued_at)?;
+            Ok(vec![finished, state])
         }
         Outcome::Failed { .. } => {
             proposal_store::close(conn, request.proposal, &text)?;
@@ -103,7 +128,7 @@ pub(crate) fn execution_result(
                 incident: request.incident,
                 reason: "실행이 실패해 사람이 직접 처리해야 한다".to_owned(),
             });
-            Ok(vec![finished, manual])
+            Ok(vec![finished, state, manual])
         }
     }
 }

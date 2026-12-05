@@ -105,6 +105,7 @@ fn parse(file_name: &str, json: &str) -> Result<Scenario, String> {
             .collect(),
         requests: None,
         missing: Vec::new(),
+        deploy: None,
     };
     let (expect, suspect, known_gap) = match case.answer {
         Some(answer) => (

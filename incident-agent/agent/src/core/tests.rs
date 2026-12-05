@@ -9,7 +9,7 @@ use analyzer::{
     Window,
 };
 use contract::{DiscordUserId, Outcome, TotpCode};
-use incident::{Approval, Deploy, ProposedAction};
+use incident::{Approval, ProposedAction};
 
 use super::*;
 use crate::analysis::{self, Analyst};
@@ -101,7 +101,7 @@ fn rig() -> Rig {
     let clock = SharedClock(Arc::new(AtomicU64::new(T0 + 60)));
     let analyst = Analyst {
         knowledge: Knowledge::default(),
-        evidence_for: |_: Option<Deploy>| FakeEvidence,
+        evidence_for: |_: Option<crate::journal::DeployInfo>| FakeEvidence,
         model: GatedModel(gate.clone()),
         clock: clock.clone(),
         deploy_journal: dir.path().join("journal.tsv"),
@@ -131,7 +131,13 @@ fn rig() -> Rig {
 
 impl Rig {
     fn notices(&self) -> usize {
-        self.chat.0.lock().unwrap().len()
+        self.chat
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|notice| !matches!(notice, Notice::ProposalState { .. }))
+            .count()
     }
 
     fn settle(&mut self, notices: usize) {

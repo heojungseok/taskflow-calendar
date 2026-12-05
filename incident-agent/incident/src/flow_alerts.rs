@@ -3,11 +3,12 @@ use std::collections::HashSet;
 use analyzer::{Alert, Analysis, Nature, Report};
 use rusqlite::Connection;
 
+use crate::audit::record;
 use crate::db::{kst_day, plus};
 use crate::error::Res;
 use crate::incident_store::{self, Opening};
 use crate::{Command, Deploy, DeployScope, Notice, ProposedAction, Settings};
-use crate::{alerts_store, draft, proposal_store};
+use crate::{alerts_store, draft, flow_blame, proposal_store};
 
 pub(crate) fn alerts_received(
     conn: &Connection,
@@ -72,6 +73,13 @@ pub(crate) fn recurrence(
         return Ok(Vec::new());
     }
     incident_store::mark_recurrence_handled(conn, incident)?;
+    if proposal_store::rollback_executed(conn, incident)? {
+        record(conn, now, "rejudged", "rollback did not stop the alerts")?;
+        return Ok(vec![Command::Post(Notice::ManualOnly {
+            incident,
+            reason: "되돌린 뒤에도 알림이 이어져 사람이 직접 처리해야 한다".to_owned(),
+        })]);
+    }
     let recent_deploy = stored
         .deploy
         .filter(|deploy| now.saturating_sub(deploy.at_unix) <= settings.rollback_window_secs);
@@ -125,6 +133,7 @@ pub(crate) fn analyzed(
     let day = kst_day(now)?;
     let mut commands = Vec::new();
     for mut report in reports {
+        let judged_nature = report.nature;
         if report.nature == Nature::Periodic && recent_deploy(last_deploy.as_ref(), settings, now) {
             report.nature = Nature::Unknown;
         }
@@ -157,7 +166,17 @@ pub(crate) fn analyzed(
         for alert in members {
             alerts_store::attach(conn, batch, alert, incident)?;
         }
+        let judged = flow_blame::judge(
+            conn,
+            settings,
+            incident,
+            &report.blame,
+            judged_nature,
+            last_deploy.as_ref(),
+            now,
+        )?;
         commands.push(Command::Post(Notice::Incident { incident, report }));
+        commands.extend(judged);
     }
     Ok(commands)
 }

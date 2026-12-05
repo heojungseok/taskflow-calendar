@@ -79,6 +79,13 @@ const NATURES: &str = "CREATE TABLE IF NOT EXISTS incident_natures(\
     nature TEXT NOT NULL\
 );";
 
+const BLAMES: &str = "CREATE TABLE IF NOT EXISTS incident_blames(\
+    incident INTEGER PRIMARY KEY REFERENCES incidents(id),\
+    state TEXT NOT NULL,\
+    unmet TEXT NOT NULL,\
+    deploy_sha TEXT\
+);";
+
 pub(crate) fn prepare(conn: &Connection) -> Res<()> {
     conn.busy_timeout(Duration::from_secs(5))?;
     conn.pragma_update(None, "foreign_keys", true)?;
@@ -88,7 +95,8 @@ pub(crate) fn prepare(conn: &Connection) -> Res<()> {
         SCHEMA_VERSION => {}
         other => return Err(Fail::Schema(other)),
     }
-    Ok(conn.execute_batch(NATURES)?)
+    conn.execute_batch(NATURES)?;
+    Ok(conn.execute_batch(BLAMES)?)
 }
 
 pub(crate) fn db(value: u64) -> Res<i64> {

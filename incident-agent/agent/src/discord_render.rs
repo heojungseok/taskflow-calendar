@@ -1,20 +1,20 @@
 use analyzer::{Analysis, Report, Suspect};
-use contract::{Outcome, RevertPr};
+use contract::{GitSha, Outcome, RevertPr};
 use incident::{Notice, ProposedAction};
 
 use crate::custom_id::CustomId;
 use crate::discord_text::{
-    analysis_text, log_links, missing_text, nature_text, safe, suspect_text, trail_text,
+    analysis_text, blame_text, log_links, missing_text, nature_text, safe, suspect_text, trail_text,
 };
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Button {
     pub(crate) label: String,
     pub(crate) custom_id: CustomId,
     pub(crate) danger: bool,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Message {
     pub(crate) text: String,
     pub(crate) buttons: Vec<Button>,
@@ -57,6 +57,7 @@ fn render_incident(incident: u64, report: &Report, grafana_url: Option<&str>) ->
         nature_text(report.nature).to_owned(),
         trail_text(&report.trail),
     ];
+    lines.extend(blame_text(&report.blame, report.deploy_summary.as_deref()));
     lines.extend(missing_text(&report.missing));
     if let Some(base) = grafana_url {
         lines.push(log_links(
@@ -115,6 +116,16 @@ fn render_proposal(incident: u64, action: &ProposedAction, issued_at_unix: u64) 
     }
 }
 
+fn render_choice(incident: u64, target_sha: &GitSha, issued_at_unix: u64) -> Message {
+    let rollback = ProposedAction::Rollback {
+        target_sha: target_sha.clone(),
+    };
+    let mut message = render_proposal(incident, &rollback, issued_at_unix);
+    let restart = render_proposal(incident, &ProposedAction::RestartBackend, issued_at_unix);
+    message.buttons.extend(restart.buttons);
+    message
+}
+
 fn action_summary(action: &ProposedAction) -> String {
     match action {
         ProposedAction::RestartBackend => "backend 재시작".to_owned(),
@@ -124,7 +135,7 @@ fn action_summary(action: &ProposedAction) -> String {
     }
 }
 
-fn outcome_text(outcome: &Outcome) -> String {
+pub(crate) fn outcome_text(outcome: &Outcome) -> String {
     match outcome {
         Outcome::Executed {} => "조치를 실행했다".to_owned(),
         Outcome::Rejected { reason } => format!("조치가 거절됐다: {}", safe(reason)),
@@ -166,6 +177,17 @@ pub(crate) fn render(notice: &Notice, grafana_url: Option<&str>) -> Message {
             action,
             issued_at_unix,
         } => render_proposal(*incident, action, *issued_at_unix),
+        Notice::Choice {
+            incident,
+            target_sha,
+            issued_at_unix,
+        } => render_choice(*incident, target_sha, *issued_at_unix),
+        Notice::ProposalState { .. } => plain(String::new()),
+        Notice::Rejudged { incident, blame } => {
+            let mut lines = vec![format!("**장애 #{incident} 다시 판정**")];
+            lines.extend(blame_text(blame, None));
+            plain(lines.join("\n"))
+        }
         Notice::ManualOnly { incident, reason } => {
             plain(format!("**수동 조치 필요 #{incident}** {}", safe(reason)))
         }
@@ -194,6 +216,8 @@ pub(crate) fn render(notice: &Notice, grafana_url: Option<&str>) -> Message {
     }
 }
 
+#[cfg(test)]
+mod blame_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

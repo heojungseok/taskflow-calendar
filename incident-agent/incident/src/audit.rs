@@ -63,6 +63,10 @@ pub(crate) fn describe(event: &Event) -> (&'static str, String) {
                 approval.button_issued_at_unix
             ),
         ),
+        Event::DeploySettled(deploy) => (
+            "deploy_settled",
+            format!("sha={} at={}", deploy.sha.as_str(), deploy.at_unix),
+        ),
         Event::ExecutionResult(result) => (
             "execution_result",
             format!(

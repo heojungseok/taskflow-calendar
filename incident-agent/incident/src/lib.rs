@@ -1,9 +1,11 @@
 mod alerts_store;
 mod audit;
+mod blame_store;
 mod db;
 mod draft;
 mod error;
 mod flow_alerts;
+mod flow_blame;
 mod flow_tick;
 mod incident_store;
 mod proposal;
@@ -17,7 +19,8 @@ use rusqlite::Connection;
 
 pub use error::{ErrorKind, IncidentError};
 pub use types::{
-    Approval, Command, Deploy, DeployScope, Event, Notice, ProposedAction, Settings, Verdict,
+    Approval, ButtonState, Command, Deploy, DeployScope, Event, Notice, ProposedAction, Settings,
+    Verdict,
 };
 
 use error::{Fail, Res};
@@ -78,6 +81,7 @@ fn dispatch(conn: &Connection, settings: &Settings, event: Event, now: u64) -> R
             last_deploy,
         } => flow_alerts::analyzed(conn, settings, batch, reports, last_deploy, now),
         Event::AlertsResolved(alerts) => flow_alerts::resolved(conn, &alerts),
+        Event::DeploySettled(deploy) => flow_blame::settled(conn, settings, &deploy, now),
         Event::Tick => flow_tick::tick(conn, settings, now),
         Event::VerdictGiven {
             incident,
