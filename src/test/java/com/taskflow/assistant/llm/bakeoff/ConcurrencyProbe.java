@@ -11,17 +11,16 @@ final class ConcurrencyProbe {
 
     private ConcurrencyProbe() {}
 
-    static ConcurrencyResult run(Candidate candidate, SearchRunner searchRunner, int requests) throws Exception {
-        CallExecutor.execute(candidate, searchRunner, 0, 0, false);
+    static ConcurrencyResult run(Candidate candidate, FeatureRunner runner, int requests) throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(requests);
         CountDownLatch start = new CountDownLatch(1);
         try {
             List<Future<CallResult>> futures = new ArrayList<>();
             for (int i = 0; i < requests; i++) {
-                int caseIndex = i % searchRunner.caseIds().size();
+                int caseIndex = i % runner.caseIds().size();
                 futures.add(pool.submit(() -> {
                     start.await();
-                    return CallExecutor.execute(candidate, searchRunner, caseIndex, 0, false);
+                    return CallExecutor.execute(candidate, runner, caseIndex, 0, false);
                 }));
             }
             long startedAt = System.nanoTime();
@@ -39,7 +38,13 @@ final class ConcurrencyProbe {
                 }
             }
             return new ConcurrencyResult(
-                    candidate.id(), requests, successes, CallExecutor.elapsedMs(startedAt), latencies, errors);
+                    candidate.id(),
+                    runner.feature(),
+                    requests,
+                    successes,
+                    CallExecutor.elapsedMs(startedAt),
+                    latencies,
+                    errors);
         } finally {
             pool.shutdownNow();
         }
