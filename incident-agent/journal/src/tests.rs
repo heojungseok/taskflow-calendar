@@ -190,6 +190,37 @@ fn 재시작은_마지막_운영_행이_success_또는_rolled_back일_때만_허
 }
 
 #[test]
+fn 되돌린_직후_받아들인_reconciled는_재시작을_허용하고_다른_reconciled는_막는다() {
+    let allowed = |rows: &[R]| journal(rows).restart_allowed();
+    assert!(allowed(&[
+        (A, "success", "backend"),
+        (B, "rolled-back", "backend"),
+        (B, "reconciled", "backend"),
+        (C, "no-change", "none"),
+    ]));
+    assert!(!allowed(&[
+        (A, "success", "backend"),
+        (B, "rollback-failed", "backend"),
+        (B, "reconciled", "backend"),
+    ]));
+    assert!(!allowed(&[
+        (A, "rolled-back", "backend"),
+        (B, "reconciled", "backend"),
+    ]));
+    assert!(!allowed(&[
+        (A, "success", "backend"),
+        (B, "deployment-failed", "backend"),
+        (B, "reconciled", "backend"),
+    ]));
+    assert!(!allowed(&[(B, "reconciled", "backend")]));
+    assert!(allowed(&[
+        (B, "rolled-back", "backend"),
+        (C, "no-change", "none"),
+        (B, "reconciled", "backend"),
+    ]));
+}
+
+#[test]
 fn 재시작_판단은_observability_agent_정보성_행을_제외한다() {
     let rows = [
         (A, "success", "backend"),

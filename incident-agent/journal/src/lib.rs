@@ -105,9 +105,13 @@ impl Row {
 
 impl Journal {
     pub fn restart_allowed(&self) -> bool {
-        self.rows
-            .last()
-            .is_some_and(|row| matches!(row.status.as_str(), "success" | "rolled-back"))
+        match self.rows.as_slice() {
+            [.., previous, last] if last.status == "reconciled" => {
+                previous.status == "rolled-back" && previous.sha == last.sha
+            }
+            [.., last] => matches!(last.status.as_str(), "success" | "rolled-back"),
+            [] => false,
+        }
     }
 
     pub fn last_success(&self) -> Option<Success> {
