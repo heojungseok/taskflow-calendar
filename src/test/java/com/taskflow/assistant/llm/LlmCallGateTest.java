@@ -85,6 +85,27 @@ class LlmCallGateTest {
     }
 
     @Test
+    @DisplayName("사용자 동시 상한에서 LLM_BUSY로 끝나면 토큰을 쓰지 않고 user_busy 지표를 남긴다")
+    void recordsUserBusyRejection() {
+        signIn(7L);
+        given(quota.tryConsume(7L, 1, NOW)).willReturn(true);
+        LlmLimitProperties properties =
+                new LlmLimitProperties(20, 4, Map.of(), 4, Duration.ofMillis(50), Duration.ofMillis(50), 2);
+        LlmCallGate userCapped = new LlmCallGate(
+                quota, new LlmConcurrencyLimiter(properties), properties, Clock.fixed(NOW, ZoneOffset.UTC), metrics);
+
+        assertThatThrownBy(() -> userCapped.call(
+                        LlmFeature.RECOMMENDATION,
+                        () -> userCapped.call(
+                                LlmFeature.RECOMMENDATION,
+                                () -> userCapped.call(LlmFeature.RECOMMENDATION, () -> "third"))))
+                .isInstanceOf(LlmUserBusyException.class);
+
+        verify(metrics).llmLimited("user_busy", "recommendation");
+        verify(quota, org.mockito.Mockito.times(2)).tryConsume(7L, 1, NOW);
+    }
+
+    @Test
     @DisplayName("버킷이 남아 있으면 기능의 차감량만큼 쓰고 LLM을 부른다")
     void callsWhenQuotaAllows() {
         signIn(7L);

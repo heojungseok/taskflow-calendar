@@ -5,7 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.taskflow.common.ErrorCode;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -126,5 +133,84 @@ class LlmConcurrencyLimiterTest {
                 LlmFeature.WEEKLY_SUMMARY, ALICE, () -> limiter.run(LlmFeature.RECOMMENDATION, ALICE, () -> "ok"));
 
         assertThat(result).isEqualTo("ok");
+    }
+
+    private static List<Future<String>> holdTwo(
+            LlmConcurrencyLimiter limiter, ExecutorService pool, CountDownLatch held, CountDownLatch release) {
+        List<Future<String>> holders = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            holders.add(pool.submit(() -> limiter.run(LlmFeature.WEEKLY_SUMMARY, ALICE, () -> {
+                held.countDown();
+                try {
+                    release.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return "held";
+            })));
+        }
+        return holders;
+    }
+
+    @Test
+    @DisplayName("같은 사용자의 자리가 차 있어도 대기 시간 안에 자리가 나면 들어간다")
+    void waitingCallEntersWhenUserPermitFrees() throws Exception {
+        LlmConcurrencyLimiter limiter = new LlmConcurrencyLimiter(properties(4, Duration.ofSeconds(3)));
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        CountDownLatch held = new CountDownLatch(2);
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            holdTwo(limiter, pool, held, release);
+            held.await(2, TimeUnit.SECONDS);
+            pool.submit(() -> {
+                Thread.sleep(100);
+                release.countDown();
+                return null;
+            });
+
+            assertThat(limiter.run(LlmFeature.SEARCH_INTENT, ALICE, () -> "entered"))
+                    .isEqualTo("entered");
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("같은 사용자를 기다리는 호출이 이미 상한만큼 있으면 더 기다리지 않고 바로 LLM_BUSY로 끝낸다")
+    void rejectsImmediatelyWhenUserQueueIsFull() throws Exception {
+        LlmConcurrencyLimiter limiter = new LlmConcurrencyLimiter(properties(4, Duration.ofSeconds(3)));
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        CountDownLatch held = new CountDownLatch(2);
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            holdTwo(limiter, pool, held, release);
+            held.await(2, TimeUnit.SECONDS);
+            for (int i = 0; i < 2; i++) {
+                pool.submit(() -> limiter.run(LlmFeature.WEEKLY_SUMMARY, ALICE, () -> "waiter"));
+            }
+            Thread.sleep(200);
+            long startedAt = System.nanoTime();
+
+            assertThatThrownBy(() -> limiter.run(LlmFeature.WEEKLY_SUMMARY, ALICE, () -> "third waiter"))
+                    .isInstanceOf(LlmUserBusyException.class);
+            assertThat((System.nanoTime() - startedAt) / 1_000_000).isLessThan(1_000);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("사용자 자리를 얻고 전체 자리에서 실패해도 사용자 자리를 돌려준다")
+    void userPermitReleasedWhenGlobalPermitFails() {
+        LlmConcurrencyLimiter limiter = new LlmConcurrencyLimiter(properties(1, Duration.ofMillis(50)));
+
+        assertThatThrownBy(() -> limiter.run(
+                        LlmFeature.WEEKLY_SUMMARY, ALICE, () -> limiter.run(LlmFeature.WEEKLY_SUMMARY, BOB, () -> "x")))
+                .isInstanceOf(LlmCallException.class);
+
+        assertThat(limiter.run(LlmFeature.SEARCH_INTENT, BOB, () -> "bob")).isEqualTo("bob");
+        assertThat(limiter.run(LlmFeature.SEARCH_INTENT, BOB, () -> "again")).isEqualTo("again");
     }
 }

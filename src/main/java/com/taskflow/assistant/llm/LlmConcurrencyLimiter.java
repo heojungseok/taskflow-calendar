@@ -26,7 +26,7 @@ public class LlmConcurrencyLimiter {
         long startedAt = System.nanoTime();
         long deadline = startedAt + properties.waitFor(feature).toNanos();
         Semaphore userSemaphore = userId == null ? null : userSemaphore(userId);
-        acquire(userSemaphore, startedAt, deadline);
+        acquireUser(userSemaphore, startedAt, deadline);
         try {
             acquire(semaphore, startedAt, deadline);
             try {
@@ -45,18 +45,33 @@ public class LlmConcurrencyLimiter {
         return userSemaphores.computeIfAbsent(userId, id -> new Semaphore(properties.userConcurrency(), true));
     }
 
-    private static void acquire(Semaphore permits, long startedAt, long deadline) {
+    private void acquireUser(Semaphore permits, long startedAt, long deadline) {
         if (permits == null) {
             return;
         }
+        boolean queueFull = permits.availablePermits() == 0 && permits.getQueueLength() >= properties.userConcurrency();
+        if (queueFull || !tryAcquire(permits, deadline)) {
+            throw new LlmUserBusyException(elapsedMs(startedAt));
+        }
+    }
+
+    private static void acquire(Semaphore permits, long startedAt, long deadline) {
+        if (!tryAcquire(permits, deadline)) {
+            throw new LlmCallException(
+                    ErrorCode.LLM_BUSY, "LLM concurrency limit reached", SERVICE_UNAVAILABLE, elapsedMs(startedAt));
+        }
+    }
+
+    private static boolean tryAcquire(Semaphore permits, long deadline) {
         try {
-            if (permits.tryAcquire(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)) {
-                return;
-            }
+            return permits.tryAcquire(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            return false;
         }
-        long waitedMs = (System.nanoTime() - startedAt) / 1_000_000;
-        throw new LlmCallException(ErrorCode.LLM_BUSY, "LLM concurrency limit reached", SERVICE_UNAVAILABLE, waitedMs);
+    }
+
+    private static long elapsedMs(long startedAt) {
+        return (System.nanoTime() - startedAt) / 1_000_000;
     }
 }
