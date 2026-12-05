@@ -207,6 +207,17 @@ fn 되돌린_직후_받아들인_reconciled는_재시작을_허용하고_다른_
         (A, "rolled-back", "backend"),
         (B, "reconciled", "backend"),
     ]));
+    assert!(!allowed(&[
+        (A, "success", "backend"),
+        (B, "deployment-failed", "backend"),
+        (B, "reconciled", "backend"),
+    ]));
+    assert!(!allowed(&[(B, "reconciled", "backend")]));
+    assert!(allowed(&[
+        (B, "rolled-back", "backend"),
+        (C, "no-change", "none"),
+        (B, "reconciled", "backend"),
+    ]));
 }
 
 #[test]
