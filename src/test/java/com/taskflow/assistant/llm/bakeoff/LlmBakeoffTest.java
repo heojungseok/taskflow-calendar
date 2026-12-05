@@ -68,17 +68,32 @@ class LlmBakeoffTest {
     private List<ConcurrencyResult> probeConcurrency(
             BakeoffConfig config, List<Candidate> candidates, OllamaControl ollama) throws Exception {
         List<ConcurrencyResult> results = new ArrayList<>();
-        if (config.concurrency() <= 0) {
+        if (config.concurrency().isEmpty()) {
             return results;
         }
-        SearchRunner searchRunner = new SearchRunner(new FixtureLoader(objectMapper).searchCases(), objectMapper);
+        FeatureRunner runner = concurrencyRunner(config.concurrencyFeature());
         for (Candidate candidate : candidates) {
-            if (candidate.isOllama()) {
-                results.add(ConcurrencyProbe.run(candidate, searchRunner, config.concurrency()));
-                ollama.unload(candidate.model());
+            if (!candidate.isOllama()) {
+                continue;
             }
+            CallExecutor.execute(candidate, runner, 0, 0, false);
+            for (int level : config.concurrency()) {
+                for (int round = 0; round < config.repeat(); round++) {
+                    results.add(ConcurrencyProbe.run(candidate, runner, level));
+                }
+            }
+            ollama.unload(candidate.model());
         }
         return results;
+    }
+
+    private FeatureRunner concurrencyRunner(String feature) {
+        FixtureLoader loader = new FixtureLoader(objectMapper);
+        return switch (feature) {
+            case "summary" -> new SummaryRunner(loader.summaryCases());
+            case "recommendation" -> new RecommendationRunner(loader.recommendationCases(), objectMapper);
+            default -> new SearchRunner(loader.searchCases(), objectMapper);
+        };
     }
 
     private List<String> header(
@@ -94,7 +109,8 @@ class LlmBakeoffTest {
                         + MachineInfo.ollamaVersion(config.ollamaBaseUrl(), objectMapper) + ")",
                 "시작 시점 Ollama 적재 모델(/api/ps): " + loadedAtStart,
                 "후보: " + candidateIds + " (후보가 끝나면 Ollama 모델을 unload하고, 후보의 첫 호출만 cold로 표시)",
-                "기능: " + config.features() + ", repeat=" + config.repeat() + ", concurrency=" + config.concurrency(),
+                "기능: " + config.features() + ", repeat=" + config.repeat() + ", concurrency=" + config.concurrency()
+                        + " " + config.concurrencyFeature(),
                 "후보당 기능별 호출 수(케이스 수 x repeat): " + counts,
                 "Ollama 설정: num_ctx=" + CandidateFactory.OLLAMA_NUM_CTX + ", keep_alive="
                         + CandidateFactory.OLLAMA_KEEP_ALIVE + ", timeout=" + CandidateFactory.OLLAMA_TIMEOUT_SECONDS
