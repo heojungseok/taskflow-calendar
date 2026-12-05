@@ -16,7 +16,7 @@ pub(crate) const METRICS: [MetricSpec; 10] = [
     MetricSpec {
         name: "pg_connection_ratio",
         query: "sum(pg_stat_activity_count) / max(pg_settings_max_connections)",
-        floor: 0.1,
+        floor: 0.8,
         rises_only: false,
     },
     MetricSpec {
@@ -83,5 +83,28 @@ mod tests {
 
         assert!(p95.query.contains(LLM_EXCLUDED), "{}", p95.query);
         assert!(alerts.contains(LLM_EXCLUDED));
+    }
+
+    #[test]
+    fn db_연결_비율_floor는_grafana_db_연결_알림_기준과_같다() {
+        let ratio = METRICS
+            .iter()
+            .find(|spec| spec.name == "pg_connection_ratio")
+            .unwrap();
+        let alerts = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../deploy/grafana/provisioning/alerting/taskflow.yml"
+        ))
+        .unwrap();
+        let after_query = alerts.split(ratio.query).nth(1).unwrap();
+        let threshold: f64 = after_query
+            .split("params: [")
+            .nth(1)
+            .and_then(|rest| rest.split(']').next())
+            .unwrap()
+            .parse()
+            .unwrap();
+
+        assert_eq!(ratio.floor, threshold);
     }
 }

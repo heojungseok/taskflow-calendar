@@ -77,6 +77,33 @@ pub(crate) fn parse_series(
     }))
 }
 
+fn parse_quiet_window(
+    spec: &MetricSpec,
+    window: &str,
+    to_unix: u64,
+) -> Result<MetricSeries, Failure> {
+    let mut points = points(window)?;
+    if points.is_empty() {
+        points.push((to_unix, 0.0));
+    }
+    Ok(MetricSeries {
+        name: spec.name.to_owned(),
+        baseline: 0.0,
+        floor: spec.floor,
+        points,
+    })
+}
+
+pub(crate) fn fetch_quiet_window(
+    http: &Http,
+    base: &str,
+    spec: &MetricSpec,
+    (from_unix, to_unix): (u64, u64),
+) -> Result<MetricSeries, Failure> {
+    let window = range(http, base, spec.query, (from_unix, to_unix))?;
+    parse_quiet_window(spec, &window, to_unix)
+}
+
 fn range(
     http: &Http,
     base: &str,
@@ -165,5 +192,28 @@ mod tests {
         let nan = matrix(&[(1, "NaN")]);
         assert!(parse_series(&SPEC, &nan, &nan).unwrap().is_none());
         assert!(parse_series(&SPEC, "nope", "nope").is_err());
+    }
+
+    #[test]
+    fn 배포_전_구간은_결과가_비었거나_nan뿐이면_끝_시각의_0점_하나다() {
+        let empty = r#"{"data":{"result":[]}}"#;
+        let nan = matrix(&[(1, "NaN")]);
+        for body in [empty, nan.as_str()] {
+            let series = parse_quiet_window(&SPEC, body, 900).unwrap();
+            assert_eq!(series.points, vec![(900, 0.0)]);
+            assert_eq!(series.floor, 0.1);
+        }
+    }
+
+    #[test]
+    fn 배포_전_구간은_baseline_없이_창_안_값을_그대로_쓰고_깨지면_오류다() {
+        let spec = MetricSpec {
+            rises_only: true,
+            ..SPEC
+        };
+        let series =
+            parse_quiet_window(&spec, &matrix(&[(100, "0.02"), (130, "0.3")]), 900).unwrap();
+        assert_eq!(series.points, vec![(100, 0.02), (130, 0.3)]);
+        assert!(parse_quiet_window(&SPEC, "nope", 900).is_err());
     }
 }

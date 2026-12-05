@@ -233,7 +233,7 @@ fn t32_prometheus가_빈_결과면_지표_없이_진행하고_실패로_보지_�
 }
 
 #[test]
-fn d16_배포가_있으면_관찰_시작_전_15분의_5xx와_p95를_배포_전_지표로_담는다() {
+fn d16_배포가_있으면_관찰_시작_전_15분의_up과_5xx와_p95를_배포_전_지표로_담는다() {
     let loki = loki(true, true);
     let prom = prometheus(true);
     let info = crate::journal::DeployInfo {
@@ -273,7 +273,10 @@ fn d16_배포가_있으면_관찰_시작_전_15분의_5xx와_p95를_배포_전_�
         (FROM, None, true, Some(3_600))
     );
     let names: Vec<&str> = facts.before.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, ["http_5xx_per_second", "http_p95_seconds"]);
+    assert_eq!(
+        names,
+        ["backend_up", "http_5xx_per_second", "http_p95_seconds"]
+    );
     let before_window = format!("start={}&end={FROM}", FROM - 900);
     assert!(
         prom.requests
