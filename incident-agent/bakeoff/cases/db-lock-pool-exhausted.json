@@ -683,7 +683,7 @@
     {
       "name": "pg_connection_ratio",
       "baseline": 0.11,
-      "floor": 0.1,
+      "floor": 0.8,
       "points": [
         [
           1795747641,

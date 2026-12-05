@@ -18,6 +18,7 @@ const INFRA_METRICS: [&str; 4] = [
     "backend_memory_bytes",
 ];
 const HEALTHY_METRICS: [&str; 2] = ["http_5xx_per_second", "http_p95_seconds"];
+const UP_METRIC: &str = "backend_up";
 
 pub(crate) fn blame_of(evidence: &Evidence, suspects: &[Suspect], nature: Nature) -> Blame {
     let Some(deploy) = &evidence.deploy else {
@@ -96,12 +97,20 @@ fn below_floor(series: &MetricSeries) -> bool {
 }
 
 fn healthy_before(before: &[MetricSeries]) -> bool {
-    HEALTHY_METRICS.iter().all(|name| {
+    let read = |name: &str| {
         before
             .iter()
-            .find(|series| series.name == *name)
-            .is_some_and(|series| !series.points.is_empty() && below_floor(series))
-    })
+            .find(|series| series.name == name && !series.points.is_empty())
+    };
+    let up = read(UP_METRIC).is_some_and(|series| {
+        series
+            .points
+            .iter()
+            .all(|(_, value)| *value >= series.floor)
+    });
+    up && HEALTHY_METRICS
+        .iter()
+        .all(|name| read(name).is_some_and(below_floor))
 }
 
 fn external(evidence: &Evidence, suspects: &[Suspect]) -> bool {

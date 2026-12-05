@@ -48,6 +48,7 @@ fn settled_deploy() -> DeployFacts {
         before: vec![
             metric("http_5xx_per_second", 0.05, 0.0),
             metric("http_p95_seconds", 1.0, 0.2),
+            metric("backend_up", 1.0, 1.0),
         ],
     }
 }
@@ -155,13 +156,25 @@ fn r3_배포_관찰_전에_시작한_오류는_배포_직후가_아니다() {
 #[test]
 fn r4_배포_전_5xx와_p95_중_하나라도_못_읽으면_배포_전_정상이_아니다() {
     let mut one_missing = certain_evidence();
-    one_missing.deploy.as_mut().unwrap().before.pop();
+    one_missing.deploy.as_mut().unwrap().before.remove(1);
     let mut empty_points = certain_evidence();
     empty_points.deploy.as_mut().unwrap().before[1]
         .points
         .clear();
 
     for evidence in [one_missing, empty_points] {
+        assert_eq!(unmet(&run(evidence)), vec![Condition::HealthyBefore]);
+    }
+}
+
+#[test]
+fn 배포_전에_backend가_내려가_있었거나_up을_못_읽으면_배포_전_정상이_아니다() {
+    let mut down = certain_evidence();
+    down.deploy.as_mut().unwrap().before[2] = metric("backend_up", 1.0, 0.0);
+    let mut unread = certain_evidence();
+    unread.deploy.as_mut().unwrap().before.remove(2);
+
+    for evidence in [down, unread] {
         assert_eq!(unmet(&run(evidence)), vec![Condition::HealthyBefore]);
     }
 }

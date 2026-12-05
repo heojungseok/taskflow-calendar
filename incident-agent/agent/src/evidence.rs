@@ -18,7 +18,7 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 const WEEK_SECS: u64 = 7 * 24 * 3600;
 const WEEK_HOURS: f64 = 168.0;
 const BEFORE_SECS: u64 = 900;
-const BEFORE_METRICS: [&str; 2] = ["http_5xx_per_second", "http_p95_seconds"];
+const BEFORE_METRICS: [&str; 3] = ["http_5xx_per_second", "http_p95_seconds", "backend_up"];
 
 #[derive(Clone)]
 pub(crate) struct Github {
