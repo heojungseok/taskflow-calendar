@@ -92,9 +92,9 @@ impl ForBatch {
             .iter()
             .filter(|spec| BEFORE_METRICS.contains(&spec.name))
             .filter_map(|spec| {
-                prometheus::fetch(&sources.http, &sources.prometheus_url, spec, span).ok()
+                prometheus::fetch_quiet_window(&sources.http, &sources.prometheus_url, spec, span)
+                    .ok()
             })
-            .flatten()
             .collect();
         Some(DeployFacts {
             sha: info.deploy.sha.as_str().to_owned(),
