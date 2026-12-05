@@ -222,10 +222,31 @@ pub(crate) fn close_open_restarts(conn: &Connection, outcome: &str) -> Res<Vec<u
     Ok(incidents)
 }
 
+pub(crate) fn close_open_elsewhere(
+    conn: &Connection,
+    incident: u64,
+    outcome: &str,
+) -> Res<Vec<(u64, u64)>> {
+    let mut statement = conn.prepare(
+        "UPDATE proposals SET state = 'closed', outcome = ?2 \
+         WHERE incident != ?1 AND state = 'open' RETURNING incident, issued_at",
+    )?;
+    let rows = statement.query_map(params![db(incident)?, outcome], |row| {
+        Ok((col(row, 0)?, col(row, 1)?))
+    })?;
+    let mut closed = std::collections::BTreeSet::new();
+    for row in rows {
+        closed.insert(row?);
+    }
+    Ok(closed.into_iter().collect())
+}
+
 pub(crate) fn rollback_executed(conn: &Connection, incident: u64) -> Res<bool> {
     Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM proposals WHERE incident = ?1 AND kind = 'rollback' \
-         AND state = 'closed' AND outcome = 'executed')",
+        "SELECT EXISTS(SELECT 1 FROM proposals p JOIN incidents i ON i.id = ?1 \
+         WHERE p.kind = 'rollback' AND p.state = 'closed' AND p.outcome = 'executed' \
+         AND (p.incident = i.id \
+         OR (p.target_sha = i.deploy_previous_sha AND p.issued_at >= i.deploy_at)))",
         [db(incident)?],
         |r| r.get(0),
     )?)

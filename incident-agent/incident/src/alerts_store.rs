@@ -1,4 +1,4 @@
-use analyzer::Alert;
+use analyzer::{Alert, Service};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::db::{db, up};
@@ -98,6 +98,70 @@ pub(crate) fn recurrence_of(
         )
         .optional()?;
     found.map(up).transpose()
+}
+
+pub(crate) fn analyzing_batch_of_service(
+    conn: &Connection,
+    alert: &Alert,
+    now: u64,
+    window_secs: u64,
+) -> Res<Option<u64>> {
+    let found: Option<i64> = conn
+        .query_row(
+            "SELECT b.id FROM batches b JOIN alerts a ON a.batch = b.id \
+             WHERE b.consumed = 0 AND a.service = ?1 AND a.resolved = 0 \
+             AND ?2 - b.created_at <= ?3 ORDER BY b.id DESC LIMIT 1",
+            params![alert.service.as_str(), db(now)?, db(window_secs)?],
+            |r| r.get(0),
+        )
+        .optional()?;
+    found.map(up).transpose()
+}
+
+pub(crate) fn ongoing_incident_of_service(
+    conn: &Connection,
+    alert: &Alert,
+    now: u64,
+    window_secs: u64,
+) -> Res<Option<u64>> {
+    let found: Option<i64> = conn
+        .query_row(
+            "SELECT i.id FROM incidents i JOIN alerts a ON a.incident = i.id \
+             LEFT JOIN incident_natures n ON n.incident = i.id \
+             WHERE ?2 - i.opened_at <= ?3 \
+             AND NOT EXISTS (SELECT 1 FROM incident_degraded d WHERE d.incident = i.id) \
+             AND (n.nature IS NULL OR n.nature != 'periodic') \
+             GROUP BY i.id HAVING SUM(a.resolved = 0) > 0 AND SUM(a.service = ?1) > 0 \
+             ORDER BY i.id DESC LIMIT 1",
+            params![alert.service.as_str(), db(now)?, db(window_secs)?],
+            |r| r.get(0),
+        )
+        .optional()?;
+    found.map(up).transpose()
+}
+
+pub(crate) fn unattached_in_batch(conn: &Connection, batch: u64) -> Res<Vec<Alert>> {
+    let mut statement = conn.prepare(
+        "SELECT name, service, starts_at FROM alerts WHERE batch = ?1 AND incident IS NULL \
+         ORDER BY id",
+    )?;
+    let rows = statement.query_map([db(batch)?], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)?,
+        ))
+    })?;
+    let mut alerts = Vec::new();
+    for row in rows {
+        let (name, service, starts_at) = row?;
+        alerts.push(Alert {
+            name,
+            service: Service::new(&service),
+            starts_at_unix: up(starts_at)?,
+        });
+    }
+    Ok(alerts)
 }
 
 pub(crate) fn new_batch(conn: &Connection, now: u64, day: u64) -> Res<u64> {

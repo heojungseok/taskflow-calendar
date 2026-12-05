@@ -213,6 +213,11 @@ pub(crate) fn render(notice: &Notice, grafana_url: Option<&str>) -> Message {
             outcome_text(outcome),
             revert_pr_text(revert_pr.as_ref())
         )),
+        Notice::AlertJoined { incident, alert } => plain(format!(
+            "**장애 #{incident}에 알림 추가** {}/{}. 같은 장애로 보고 새로 분석하지 않았다",
+            safe(&alert.name),
+            safe(alert.service.as_str())
+        )),
         Notice::AutoRestart { outcome } => plain(format!(
             "**liveness 실패로 자동 재시작** {}",
             auto_restart_text(outcome)

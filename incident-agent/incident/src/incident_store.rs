@@ -175,6 +175,15 @@ pub(crate) fn mark_action_executed(conn: &Connection, id: u64, at: u64) -> Res<(
     Ok(())
 }
 
+pub(crate) fn ongoing_except(conn: &Connection, id: u64) -> Res<Vec<u64>> {
+    let mut statement = conn.prepare(
+        "SELECT i.id FROM incidents i JOIN alerts a ON a.incident = i.id \
+         WHERE i.id != ?1 GROUP BY i.id HAVING SUM(a.resolved = 0) > 0 ORDER BY i.id",
+    )?;
+    let rows = statement.query_map([db(id)?], |row| col(row, 0))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 pub(crate) fn mark_recurrence_handled(conn: &Connection, id: u64) -> Res<()> {
     conn.execute(
         "UPDATE incidents SET recurrence_handled = 1 WHERE id = ?1",
@@ -205,7 +214,7 @@ pub(crate) fn restart_candidates(conn: &Connection) -> Res<Vec<Candidate>> {
         "SELECT i.id, MIN(a.received_at), MIN(a.starts_at), n.nature FROM incidents i \
          JOIN alerts a ON a.incident = i.id \
          LEFT JOIN incident_natures n ON n.incident = i.id \
-         WHERE i.grounded = 1 \
+         WHERE i.grounded = 1 AND i.restart_executed_at IS NULL \
          AND NOT EXISTS (SELECT 1 FROM incident_degraded d WHERE d.incident = i.id) \
          GROUP BY i.id \
          HAVING SUM(a.resolved = 0) > 0 \

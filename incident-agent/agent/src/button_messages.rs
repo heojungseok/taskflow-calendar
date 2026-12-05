@@ -53,6 +53,10 @@ impl ButtonMessages {
             ButtonState::Reopened => (original.clone(), false),
             ButtonState::Done { outcome } => (closed(original, &outcome_text(outcome)), true),
             ButtonState::Expired => (closed(original, "만료됐다"), true),
+            ButtonState::Superseded { by } => (
+                closed(original, &format!("사건 #{by}의 조치가 실행돼 닫혔다")),
+                true,
+            ),
         };
         if finished {
             self.sent.remove(&key);
@@ -130,6 +134,16 @@ mod tests {
 
         assert!(edited.buttons.is_empty());
         assert!(edited.text.contains("만료"), "{}", edited.text);
+    }
+
+    #[test]
+    fn g10_다른_사건에서_조치가_실행되면_버튼을_빼고_그_사건을_붙인다() {
+        let (_, edited) = remembered()
+            .edit(&state(ButtonState::Superseded { by: 12 }))
+            .unwrap();
+
+        assert!(edited.buttons.is_empty());
+        assert!(edited.text.contains("사건 #12"), "{}", edited.text);
     }
 
     #[test]

@@ -75,6 +75,7 @@ pub enum ButtonState {
     Done { outcome: Outcome },
     Reopened,
     Expired,
+    Superseded { by: u64 },
 }
 
 #[derive(Debug, Clone)]
@@ -119,6 +120,10 @@ pub enum Notice {
     },
     NoOpenProposal {
         incident: u64,
+    },
+    AlertJoined {
+        incident: u64,
+        alert: Alert,
     },
 }
 
