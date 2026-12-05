@@ -100,6 +100,25 @@ pub(crate) fn recurrence_of(
     found.map(up).transpose()
 }
 
+pub(crate) fn ongoing_incident_of_service(
+    conn: &Connection,
+    alert: &Alert,
+    now: u64,
+    window_secs: u64,
+) -> Res<Option<u64>> {
+    let found: Option<i64> = conn
+        .query_row(
+            "SELECT i.id FROM incidents i JOIN alerts a ON a.incident = i.id \
+             WHERE a.service = ?1 AND ?2 - i.opened_at <= ?3 \
+             GROUP BY i.id HAVING SUM(a.resolved = 0) > 0 \
+             ORDER BY i.id DESC LIMIT 1",
+            params![alert.service.as_str(), db(now)?, db(window_secs)?],
+            |r| r.get(0),
+        )
+        .optional()?;
+    found.map(up).transpose()
+}
+
 pub(crate) fn new_batch(conn: &Connection, now: u64, day: u64) -> Res<u64> {
     conn.execute(
         "INSERT INTO batches(created_at, day) VALUES (?1, ?2)",

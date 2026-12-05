@@ -9,7 +9,7 @@ use crate::proposal_store::Expired;
 use crate::{ButtonState, Command, Notice, ProposedAction, Settings};
 use crate::{blame_store, incident_store, proposal_store};
 
-const UNSETTLED_AFTER_RESTART_SECS: u64 = 600;
+const UNSETTLED_AFTER_RESTART_SECS: u64 = 900;
 const PENDING_LIMIT_SECS: u64 = 1_800;
 
 pub(crate) fn tick(conn: &Connection, settings: &Settings, now: u64) -> Res<Vec<Command>> {

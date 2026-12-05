@@ -253,11 +253,11 @@ fn restarted_incident(deploy_scope: Option<DeployScope>) -> (incident::Incidents
 }
 
 #[test]
-fn alert_still_firing_ten_minutes_after_restart_proposes_rollback() {
+fn alert_still_firing_fifteen_minutes_after_restart_proposes_rollback() {
     let (mut incidents, restarted_at) = restarted_incident(Some(DeployScope::Backend));
 
-    let early = incidents.handle(Event::Tick, restarted_at + 599).unwrap();
-    let due = incidents.handle(Event::Tick, restarted_at + 600).unwrap();
+    let early = incidents.handle(Event::Tick, restarted_at + 899).unwrap();
+    let due = incidents.handle(Event::Tick, restarted_at + 900).unwrap();
 
     assert_eq!(rollback_target(&early), None);
     assert_eq!(rollback_target(&due).as_deref(), Some(PREVIOUS));
@@ -282,8 +282,8 @@ fn alert_resolved_before_ten_minutes_after_restart_gets_no_rollback() {
 fn unsettled_alert_after_restart_proposes_rollback_only_once() {
     let (mut incidents, restarted_at) = restarted_incident(Some(DeployScope::Backend));
 
-    let first = incidents.handle(Event::Tick, restarted_at + 600).unwrap();
-    let second = incidents.handle(Event::Tick, restarted_at + 660).unwrap();
+    let first = incidents.handle(Event::Tick, restarted_at + 900).unwrap();
+    let second = incidents.handle(Event::Tick, restarted_at + 960).unwrap();
 
     assert!(rollback_target(&first).is_some());
     assert_eq!(rollback_target(&second), None);
@@ -293,7 +293,7 @@ fn unsettled_alert_after_restart_proposes_rollback_only_once() {
 fn unsettled_alert_after_restart_without_a_recent_deploy_gets_a_manual_notice() {
     let (mut incidents, restarted_at) = restarted_incident(None);
 
-    let tick = incidents.handle(Event::Tick, restarted_at + 600).unwrap();
+    let tick = incidents.handle(Event::Tick, restarted_at + 900).unwrap();
 
     assert_eq!(rollback_target(&tick), None);
     assert!(

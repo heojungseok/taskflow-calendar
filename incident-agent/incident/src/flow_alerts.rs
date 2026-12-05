@@ -10,6 +10,8 @@ use crate::incident_store::{self, Opening};
 use crate::{Command, Deploy, DeployScope, Notice, ProposedAction, Settings};
 use crate::{alerts_store, draft, flow_blame, proposal_store};
 
+const MERGE_SECS: u64 = 600;
+
 pub(crate) fn alerts_received(
     conn: &Connection,
     settings: &Settings,
@@ -32,7 +34,20 @@ pub(crate) fn alerts_received(
                 }
                 commands.extend(recurrence(conn, settings, incident, now)?);
             }
-            None if !tracked => fresh.push(alert),
+            None if !tracked => {
+                match alerts_store::ongoing_incident_of_service(conn, &alert, now, MERGE_SECS)? {
+                    Some(incident) => {
+                        alerts_store::insert(conn, &alert, now, Some(incident), None, false)?;
+                        record(
+                            conn,
+                            now,
+                            "merged",
+                            &format!("{} → incident {incident}", alert.name),
+                        )?;
+                    }
+                    None => fresh.push(alert),
+                }
+            }
             None => {}
         }
     }

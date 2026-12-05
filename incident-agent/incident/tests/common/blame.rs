@@ -17,7 +17,25 @@ pub fn judged(
     last_deploy: Option<Deploy>,
     at: u64,
 ) -> Vec<Command> {
-    let commands = receive(incidents, vec![alert("backend", at)], at);
+    judged_alert(
+        incidents,
+        alert("backend", at),
+        blame,
+        nature,
+        last_deploy,
+        at,
+    )
+}
+
+pub fn judged_alert(
+    incidents: &mut Incidents,
+    fired: Alert,
+    blame: Blame,
+    nature: Nature,
+    last_deploy: Option<Deploy>,
+    at: u64,
+) -> Vec<Command> {
+    let commands = receive(incidents, vec![fired], at);
     let mut out = Vec::new();
     for command in &commands {
         if let Command::Analyze { batch, alerts } = command {
