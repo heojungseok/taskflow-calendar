@@ -37,7 +37,7 @@ public class LlmCallGate {
     public <T> T call(LlmFeature feature, Supplier<T> call) {
         AtomicBoolean entered = new AtomicBoolean();
         try {
-            return limiter.run(feature, () -> {
+            return limiter.run(feature, currentUserId(), () -> {
                 entered.set(true);
                 consumeUserQuota(feature);
                 return call.get();

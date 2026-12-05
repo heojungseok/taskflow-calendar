@@ -39,7 +39,7 @@ class LlmCallGateTest {
         quota = mock(LlmUserQuota.class);
         metrics = mock(TaskFlowMetrics.class);
         LlmLimitProperties properties =
-                new LlmLimitProperties(20, 4, Map.of(), 1, Duration.ofMillis(50), Duration.ofMillis(50));
+                new LlmLimitProperties(20, 4, Map.of(), 1, Duration.ofMillis(50), Duration.ofMillis(50), 2);
         gate = new LlmCallGate(
                 quota, new LlmConcurrencyLimiter(properties), properties, Clock.fixed(NOW, ZoneOffset.UTC), metrics);
     }
