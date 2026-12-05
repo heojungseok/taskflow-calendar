@@ -245,7 +245,8 @@ pub(crate) fn rollback_executed(conn: &Connection, incident: u64) -> Res<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM proposals p JOIN incidents i ON i.id = ?1 \
          WHERE p.kind = 'rollback' AND p.state = 'closed' AND p.outcome = 'executed' \
-         AND (p.incident = i.id OR p.target_sha = i.deploy_previous_sha))",
+         AND (p.incident = i.id \
+         OR (p.target_sha = i.deploy_previous_sha AND p.issued_at >= i.deploy_at)))",
         [db(incident)?],
         |r| r.get(0),
     )?)

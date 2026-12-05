@@ -194,3 +194,82 @@ fn g10_조치가_실행된_뒤에는_진행_중인_다른_사건에_재시작을
             .any(|(incident, _, _)| *incident == waiting)
     );
 }
+
+#[test]
+fn g9_같은_서비스_알림_둘이_report_둘로_나뉘면_사건도_둘이다() {
+    let mut incidents = incidents();
+    let errors = alert("backend", T0);
+    let slow = alert_named("slow", "backend", T0);
+    let commands = receive(&mut incidents, vec![errors.clone(), slow.clone()], T0);
+    let batch = commands
+        .iter()
+        .find_map(|c| match c {
+            Command::Analyze { batch, .. } => Some(*batch),
+            _ => None,
+        })
+        .unwrap();
+    let mut split = reports(&[errors], true);
+    split.extend(reports(&[slow], true));
+
+    let posted = incidents
+        .handle(
+            Event::Analyzed {
+                batch,
+                reports: split,
+                last_deploy: None,
+            },
+            T0 + 60,
+        )
+        .unwrap();
+
+    assert_eq!(incident_ids(&posted).len(), 2);
+}
+
+#[test]
+fn g10_되돌린_뒤_다시_배포한_버전의_재발은_되돌리기를_다시_제안한다() {
+    let mut incidents = incidents();
+    let ((_, _), (b, b_issued)) = two_judged_incidents(&mut incidents);
+    roll_back_in(&mut incidents, b, b_issued);
+    incidents
+        .handle(
+            Event::AlertsResolved(vec![alert("backend", T0), alert("nginx", T0 + 60)]),
+            T0 + 1_000,
+        )
+        .unwrap();
+    let later = T0 + 10_000;
+    let commands = receive(
+        &mut incidents,
+        vec![alert_named("again", "backend", later)],
+        later,
+    );
+    let posted = analyze_all(
+        &mut incidents,
+        &commands,
+        true,
+        deploy(incident::DeployScope::Backend, later - 600),
+        later + 60,
+    );
+    let redeployed = incident_ids(&posted)[0];
+    let tick = incidents.handle(Event::Tick, later + 960).unwrap();
+    let (_, action, issued) = proposals(&tick).remove(0);
+    let approved = incidents
+        .handle(
+            approval(redeployed, action, OWNER, CODE, issued),
+            later + 970,
+        )
+        .unwrap();
+    finish(
+        &mut incidents,
+        &written(&approved).remove(0),
+        contract::Outcome::Executed {},
+        later + 990,
+    );
+
+    let recurred = incidents.handle(Event::Tick, later + 990 + 900).unwrap();
+
+    assert!(
+        proposals(&recurred)
+            .iter()
+            .any(|(incident, action, _)| { *incident == redeployed && *action == rollback() })
+    );
+}
