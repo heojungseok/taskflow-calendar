@@ -12,7 +12,7 @@ export GOOGLE_CLIENT_SECRET=eval-not-used
 export SESSION_COOKIE_SECURE=false SEARCH_SCHEMA_MANAGEMENT_ENABLED=true SEARCH_SEMANTIC_ENABLED=false
 export TASKFLOW_DEMO_MAX_SESSIONS_PER_IP=100000
 export JPA_SHOW_SQL=false LOG_LEVEL_APP=INFO LOG_LEVEL_SQL=WARN LOG_LEVEL_SQL_BIND=WARN
-export LOGGING_PATTERN_CONSOLE="%d{yyyy-MM-dd'T'HH:mm:ss'Z',UTC} %-5level %logger{36} : %msg%replace( traceId=%X{traceId}){' traceId=\$', ''}%.-2000replace(%replace( | %rEx{12}){'\\s*\\R\\s*', ' | '}){'( \\| )+\$', ''}%n%nopex"
+export LOGGING_PATTERN_CONSOLE="%d{yyyy-MM-dd'T'HH:mm:ss'Z',UTC} %-5level %replace(%replace(%thread){'(?U)[\\s\\p{Cntrl}/]+','_'}/){'^/\$',''}%logger{36} : %msg%replace( traceId=%X{traceId}){' traceId=\$', ''}%.-2000replace(%replace( | %rEx{12}){'\\s*\\R\\s*', ' | '}){'( \\| )+\$', ''}%n%nopex"
 
 cd "$repo"
 exec ./gradlew bootRun -q >"$log_file" 2>&1

@@ -9,6 +9,8 @@ use std::time::Duration;
 use contract::ActionResult;
 use incident::Event;
 
+use crate::settled::SettledWatch;
+
 const MAX_RESULT_BYTES: u64 = 64 * 1024;
 
 fn is_candidate(path: &Path) -> bool {
@@ -97,10 +99,18 @@ pub(crate) fn pump(dir: &Path, events: &Sender<Event>) {
     let _ = events.send(Event::Tick);
 }
 
-pub(crate) fn spawn(dir: PathBuf, events: Sender<Event>, interval: Duration) {
+pub(crate) fn spawn(
+    dir: PathBuf,
+    events: Sender<Event>,
+    interval: Duration,
+    mut watch: SettledWatch,
+) {
     thread::spawn(move || {
         loop {
             thread::sleep(interval);
+            if let Some(event) = watch.poll() {
+                let _ = events.send(event);
+            }
             pump(&dir, &events);
         }
     });

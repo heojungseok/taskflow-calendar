@@ -1,12 +1,16 @@
+use std::collections::BTreeMap;
+
 use analyzer::Nature;
 use rusqlite::Connection;
 
 use crate::error::Res;
 use crate::flow_alerts::{recurrence, restart_wait_end};
-use crate::{Command, Notice, ProposedAction, Settings};
-use crate::{incident_store, proposal_store};
+use crate::proposal_store::Expired;
+use crate::{ButtonState, Command, Notice, ProposedAction, Settings};
+use crate::{blame_store, incident_store, proposal_store};
 
 const UNSETTLED_AFTER_RESTART_SECS: u64 = 600;
+const PENDING_LIMIT_SECS: u64 = 1_800;
 
 pub(crate) fn tick(conn: &Connection, settings: &Settings, now: u64) -> Res<Vec<Command>> {
     let mut commands = expire(conn, settings, now)?;
@@ -27,36 +31,64 @@ fn propose_rollbacks(conn: &Connection, settings: &Settings, now: u64) -> Res<Ve
 }
 
 fn expire(conn: &Connection, settings: &Settings, now: u64) -> Res<Vec<Command>> {
-    let mut commands = Vec::new();
+    let mut groups: BTreeMap<(u64, u64), Vec<Expired>> = BTreeMap::new();
     for row in proposal_store::expired_open(conn, now)? {
         proposal_store::close(conn, row.id, "expired")?;
-        if row.reoffers > 0 {
+        groups
+            .entry((row.incident, row.issued_at))
+            .or_default()
+            .push(row);
+    }
+    let mut commands = Vec::new();
+    for ((incident, issued_at_unix), group) in &groups {
+        commands.push(Command::Post(Notice::ProposalState {
+            incident: *incident,
+            issued_at_unix: *issued_at_unix,
+            state: ButtonState::Expired,
+        }));
+        if group[0].reoffers > 0 {
             commands.push(Command::Post(Notice::ManualOnly {
-                incident: row.incident,
+                incident: *incident,
                 reason: "승인 버튼이 두 번 만료돼 사람이 직접 처리해야 한다".to_owned(),
             }));
             continue;
         }
-        proposal_store::insert(
-            conn,
-            row.incident,
-            &row.action,
-            now,
-            settings.button_ttl_secs,
-            1,
-        )?;
-        commands.push(Command::Post(Notice::Proposal {
-            incident: row.incident,
-            action: row.action,
-            issued_at_unix: now,
-        }));
+        commands.push(reoffer(conn, settings, group, now)?);
     }
     Ok(commands)
+}
+
+fn reoffer(conn: &Connection, settings: &Settings, group: &[Expired], now: u64) -> Res<Command> {
+    let incident = group[0].incident;
+    for row in group {
+        let ttl = settings.button_ttl_secs;
+        proposal_store::insert(conn, incident, &row.action, now, ttl, 1)?;
+    }
+    let target = group.iter().find_map(|row| match &row.action {
+        ProposedAction::Rollback { target_sha } => Some(target_sha.clone()),
+        ProposedAction::RestartBackend => None,
+    });
+    Ok(Command::Post(match target {
+        Some(target_sha) if group.len() > 1 => Notice::Choice {
+            incident,
+            target_sha,
+            issued_at_unix: now,
+        },
+        _ => Notice::Proposal {
+            incident,
+            action: group[0].action.clone(),
+            issued_at_unix: now,
+        },
+    }))
 }
 
 fn propose_restarts(conn: &Connection, settings: &Settings, now: u64) -> Res<Vec<Command>> {
     let mut commands = Vec::new();
     for candidate in incident_store::restart_candidates(conn)? {
+        let pending_expired = now >= candidate.first_seen_at.saturating_add(PENDING_LIMIT_SECS);
+        if blame_store::holds_restart(conn, candidate.id, pending_expired)? {
+            continue;
+        }
         let wait = match candidate.nature {
             Nature::Periodic => continue,
             Nature::Burst => settings.burst_restart_after_secs,

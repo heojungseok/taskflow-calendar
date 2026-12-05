@@ -1,5 +1,7 @@
 #![allow(dead_code, unreachable_pub)]
 
+pub mod blame;
+
 use analyzer::{
     Alert, Clock, Evidence, EvidenceError, EvidenceSource, Knowledge, LogLine, Model, ModelError,
     Report, Service, Window, triage,

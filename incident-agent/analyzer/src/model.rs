@@ -24,6 +24,8 @@ pub struct Window {
     pub to_unix: u64,
 }
 
+pub use crate::deploy_model::{Blame, Condition, DeployFacts};
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Evidence {
     pub logs: Vec<LogLine>,
@@ -32,6 +34,7 @@ pub struct Evidence {
     pub commits: Vec<Commit>,
     pub metrics: Vec<MetricSeries>,
     pub missing: Vec<Missing>,
+    pub deploy: Option<DeployFacts>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +80,8 @@ pub struct Report {
     pub missing: Vec<Missing>,
     pub analysis: Analysis,
     pub nature: Nature,
+    pub blame: Blame,
+    pub deploy_summary: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,5 +1,6 @@
 mod analysis;
 mod atomic;
+mod button_messages;
 mod clock;
 mod config;
 mod core;
@@ -21,6 +22,7 @@ mod prometheus;
 mod requests;
 mod results;
 mod rfc3339;
+mod settled;
 mod syslog;
 mod telemetry;
 #[cfg(test)]
@@ -132,7 +134,13 @@ async fn serve(config: Config) -> Result<(), String> {
         Arc::clone(&telemetry),
         (event_tx.clone(), event_rx),
     )?;
-    results::spawn(config.results_dir.clone(), event_tx.clone(), TICK_INTERVAL);
+    let watch = settled::SettledWatch::new(config.deploy_journal.clone());
+    results::spawn(
+        config.results_dir.clone(),
+        event_tx.clone(),
+        TICK_INTERVAL,
+        watch,
+    );
     let listener = tokio::net::TcpListener::bind(&config.listen_addr)
         .await
         .map_err(|error| format!("listen: {}", error.kind()))?;

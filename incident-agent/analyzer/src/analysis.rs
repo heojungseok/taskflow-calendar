@@ -7,7 +7,7 @@ use crate::prompt::Prompt;
 
 const MAX_FIELD_CHARS: usize = 300;
 
-pub const ANSWER_SCHEMA: &str = r#"{"type":"object","properties":{"cause":{"type":"string"},"evidence":{"type":"string"},"confidence":{"type":"string","enum":["high","medium","low"]},"cited_lines":{"type":"array","items":{"type":"integer","minimum":1}}},"required":["cause","evidence","confidence","cited_lines"],"additionalProperties":false}"#;
+pub const ANSWER_SCHEMA: &str = r#"{"type":"object","properties":{"cause":{"type":"string"},"evidence":{"type":"string"},"confidence":{"type":"string","enum":["high","medium","low"]},"cited_lines":{"type":"array","items":{"type":"integer","minimum":1}},"deploy_summary":{"type":"string"}},"required":["cause","evidence","confidence","cited_lines"],"additionalProperties":false}"#;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -24,20 +24,24 @@ struct RawAnswer {
     evidence: String,
     confidence: RawConfidence,
     cited_lines: Vec<usize>,
+    deploy_summary: Option<String>,
 }
 
-pub(crate) fn analyze(model: &impl Model, prompt: &Prompt) -> Analysis {
+pub(crate) fn analyze(model: &impl Model, prompt: &Prompt) -> (Analysis, Option<String>) {
     match model.explain(&prompt.text) {
-        Ok(answer) => interpret(&answer, &prompt.lines),
-        Err(ModelError::Timeout) => Analysis::Skipped(SkipReason::ModelTimeout),
-        Err(ModelError::Unavailable(_)) => Analysis::Skipped(SkipReason::ModelUnavailable),
+        Ok(answer) => match serde_json::from_str::<RawAnswer>(&answer) {
+            Ok(raw) => {
+                let summary = raw.deploy_summary.as_deref().and_then(usable);
+                (interpret(raw, &prompt.lines), summary)
+            }
+            Err(_) => (Analysis::Skipped(SkipReason::InvalidAnswer), None),
+        },
+        Err(ModelError::Timeout) => (Analysis::Skipped(SkipReason::ModelTimeout), None),
+        Err(ModelError::Unavailable(_)) => (Analysis::Skipped(SkipReason::ModelUnavailable), None),
     }
 }
 
-fn interpret(answer: &str, lines: &[EvidenceLine]) -> Analysis {
-    let Ok(raw) = serde_json::from_str::<RawAnswer>(answer) else {
-        return Analysis::Skipped(SkipReason::InvalidAnswer);
-    };
+fn interpret(raw: RawAnswer, lines: &[EvidenceLine]) -> Analysis {
     let confidence = match raw.confidence {
         RawConfidence::Low => return Analysis::Unknown,
         RawConfidence::High => Confidence::High,

@@ -4,6 +4,8 @@ use std::path::Path;
 use contract::GitSha;
 
 #[cfg(test)]
+mod observing_tests;
+#[cfg(test)]
 mod tests;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -21,7 +23,16 @@ pub struct Success {
 pub struct Rollback {
     pub observed: GitSha,
     pub observed_at: String,
+    pub observing_at: String,
     pub target: GitSha,
+    pub target_at: String,
+}
+
+pub struct Observing {
+    pub sha: GitSha,
+    pub since: String,
+    pub target: GitSha,
+    pub target_at: String,
 }
 
 pub struct Journal {
@@ -110,18 +121,23 @@ impl Journal {
         })
     }
 
-    pub fn rollback(&self) -> Option<Rollback> {
+    fn deploy_chain(&self) -> Option<Vec<&Row>> {
         let last = self.rows.last()?;
         let frontend_unsettled =
             last.scope == "frontend" && !matches!(last.status.as_str(), "success" | "reconciled");
         if frontend_unsettled {
             return None;
         }
-        let chain: Vec<&Row> = self
-            .rows
-            .iter()
-            .filter(|row| row.scope != "frontend")
-            .collect();
+        Some(
+            self.rows
+                .iter()
+                .filter(|row| row.scope != "frontend")
+                .collect(),
+        )
+    }
+
+    pub fn rollback(&self) -> Option<Rollback> {
+        let chain = self.deploy_chain()?;
         let [earlier @ .., observing, success] = chain.as_slice() else {
             return None;
         };
@@ -137,12 +153,31 @@ impl Journal {
         Some(Rollback {
             observed: success.sha.clone(),
             observed_at: success.time.clone(),
-            target,
+            observing_at: observing.time.clone(),
+            target: target.sha.clone(),
+            target_at: target.time.clone(),
+        })
+    }
+
+    pub fn observing(&self) -> Option<Observing> {
+        let chain = self.deploy_chain()?;
+        let [earlier @ .., observing] = chain.as_slice() else {
+            return None;
+        };
+        if observing.status != "observing" || !observing.backend_image() {
+            return None;
+        }
+        let target = previous_deploy(earlier, &observing.sha)?;
+        Some(Observing {
+            sha: observing.sha.clone(),
+            since: observing.time.clone(),
+            target: target.sha.clone(),
+            target_at: target.time.clone(),
         })
     }
 }
 
-fn previous_deploy(earlier: &[&Row], observed: &GitSha) -> Option<GitSha> {
+fn previous_deploy<'a>(earlier: &[&'a Row], observed: &GitSha) -> Option<&'a Row> {
     let mut reverted: Vec<&GitSha> = Vec::new();
     for row in earlier.iter().rev() {
         if row.status == "rolled-back" {
@@ -156,7 +191,7 @@ fn previous_deploy(earlier: &[&Row], observed: &GitSha) -> Option<GitSha> {
             continue;
         }
         let deployable = row.status == "success" && row.backend_image();
-        return (deployable && row.sha != *observed).then(|| row.sha.clone());
+        return (deployable && row.sha != *observed).then_some(*row);
     }
     None
 }

@@ -6,12 +6,14 @@ use incident::{Event, Notice};
 use serenity::all::{
     ActionRowComponent, ButtonStyle, ChannelId, ComponentInteraction, Context, CreateActionRow,
     CreateAllowedMentions, CreateButton, CreateInputText, CreateInteractionResponse,
-    CreateInteractionResponseMessage, CreateMessage, CreateModal, EventHandler, GatewayIntents,
-    Http, InputTextStyle, Interaction as GatewayInteraction, MessageFlags, ModalInteraction,
+    CreateInteractionResponseMessage, CreateMessage, CreateModal, EditMessage, EventHandler,
+    GatewayIntents, Http, InputTextStyle, Interaction as GatewayInteraction, MessageFlags,
+    MessageId, ModalInteraction,
 };
 use serenity::async_trait;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
+use crate::button_messages::ButtonMessages;
 use crate::core::Chat;
 use crate::custom_id::CustomId;
 use crate::discord_interact::{Decision, Interaction, Reply, decide};
@@ -52,17 +54,27 @@ fn button(button: &Button) -> CreateButton {
         .style(style)
 }
 
+fn rows(message: &Message) -> Vec<CreateActionRow> {
+    if message.buttons.is_empty() {
+        return Vec::new();
+    }
+    vec![CreateActionRow::Buttons(
+        message.buttons.iter().map(button).collect(),
+    )]
+}
+
 fn message(message: &Message) -> CreateMessage {
-    let created = CreateMessage::new()
+    CreateMessage::new()
         .content(&message.text)
         .flags(MessageFlags::SUPPRESS_EMBEDS)
-        .allowed_mentions(CreateAllowedMentions::new());
-    if message.buttons.is_empty() {
-        return created;
-    }
-    created.components(vec![CreateActionRow::Buttons(
-        message.buttons.iter().map(button).collect(),
-    )])
+        .allowed_mentions(CreateAllowedMentions::new())
+        .components(rows(message))
+}
+
+fn edit(message: &Message) -> EditMessage {
+    EditMessage::new()
+        .content(&message.text)
+        .components(rows(message))
 }
 
 fn modal(id: &CustomId, title: &str, input: CreateInputText) -> CreateInteractionResponse {
@@ -156,12 +168,39 @@ async fn post_notices(
     telemetry: Arc<Telemetry>,
     mut notices: UnboundedReceiver<Notice>,
 ) {
+    let mut buttons = ButtonMessages::default();
     while let Some(notice) = notices.recv().await {
-        let rendered = render(&notice, grafana_url.as_deref());
-        if let Err(error) = channel.send_message(&http, message(&rendered)).await {
-            telemetry.discord_failed();
-            crate::syslog::line(&format!("discord post failed: {error}"));
+        if matches!(notice, Notice::ProposalState { .. }) {
+            edit_state(&http, channel, &mut buttons, &notice, &telemetry).await;
+            continue;
         }
+        let rendered = render(&notice, grafana_url.as_deref());
+        match channel.send_message(&http, message(&rendered)).await {
+            Ok(sent) => buttons.remember(&notice, sent.id.get(), rendered),
+            Err(error) => {
+                telemetry.discord_failed();
+                crate::syslog::line(&format!("discord post failed: {error}"));
+            }
+        }
+    }
+}
+
+async fn edit_state(
+    http: &Http,
+    channel: ChannelId,
+    buttons: &mut ButtonMessages,
+    notice: &Notice,
+    telemetry: &Telemetry,
+) {
+    let Some((id, edited)) = buttons.edit(notice) else {
+        return;
+    };
+    if let Err(error) = channel
+        .edit_message(http, MessageId::new(id), edit(&edited))
+        .await
+    {
+        telemetry.discord_failed();
+        crate::syslog::line(&format!("discord edit failed: {error}"));
     }
 }
 

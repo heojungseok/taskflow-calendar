@@ -34,11 +34,11 @@ fn find_commit<'a>(evidence: &'a Evidence, group: &ErrorGroup) -> Option<&'a Com
     })
 }
 
-fn logger_class(group: &ErrorGroup) -> Option<String> {
+pub(crate) fn logger_class(group: &ErrorGroup) -> Option<String> {
     group.logger.rsplit('.').next().map(str::to_owned)
 }
 
-fn origin_class(evidence: &Evidence, group: &ErrorGroup) -> Option<String> {
+pub(crate) fn origin_class(evidence: &Evidence, group: &ErrorGroup) -> Option<String> {
     evidence
         .logs
         .iter()

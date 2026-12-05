@@ -185,7 +185,12 @@ fn 배포_기록과_github_설정이_있으면_바뀐_파일을_커밋으로_담
         to_unix: TO,
     };
     let evidence = sources
-        .for_batch(Some(deploy))
+        .for_batch(Some(crate::journal::DeployInfo {
+            deploy,
+            observing_since: FROM,
+            settled: true,
+            target_ran_secs: None,
+        }))
         .collect(&window, &[Service::new("backend")])
         .unwrap();
     assert_eq!(evidence.commits[0].sha, b);
@@ -225,4 +230,56 @@ fn t32_prometheus가_빈_결과면_지표_없이_진행하고_실패로_보지_�
     let evidence = collect(&loki(false, true), &empty).unwrap();
     assert!(evidence.metrics.is_empty());
     assert_eq!(evidence.missing, vec![Missing::Logs]);
+}
+
+#[test]
+fn d16_배포가_있으면_관찰_시작_전_15분의_5xx와_p95를_배포_전_지표로_담는다() {
+    let loki = loki(true, true);
+    let prom = prometheus(true);
+    let info = crate::journal::DeployInfo {
+        deploy: incident::Deploy {
+            sha: GitSha::try_from("e48a8e1a0ec361934fd097afaa9ddd0e48cb0c69".to_owned()).unwrap(),
+            previous_sha: GitSha::try_from("1f2a9320000000000000000000000000000000ab".to_owned())
+                .unwrap(),
+            scope: DeployScope::Backend,
+            at_unix: FROM,
+        },
+        observing_since: FROM,
+        settled: false,
+        target_ran_secs: Some(3_600),
+    };
+    let sources = Sources::new(loki.url(), prom.url(), None, patterns_file());
+
+    let evidence = sources
+        .for_batch(Some(info))
+        .collect(
+            &Window {
+                from_unix: FROM,
+                to_unix: TO,
+            },
+            &[Service::new("backend")],
+        )
+        .unwrap();
+
+    let facts = evidence.deploy.unwrap();
+    assert_eq!(facts.sha, "e48a8e1a0ec361934fd097afaa9ddd0e48cb0c69");
+    assert_eq!(
+        (
+            facts.observing_since_unix,
+            facts.settled_at_unix,
+            facts.rollbackable,
+            facts.target_ran_secs
+        ),
+        (FROM, None, true, Some(3_600))
+    );
+    let names: Vec<&str> = facts.before.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["http_5xx_per_second", "http_p95_seconds"]);
+    let before_window = format!("start={}&end={FROM}", FROM - 900);
+    assert!(
+        prom.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.target.contains(&before_window))
+    );
 }

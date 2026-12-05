@@ -46,6 +46,32 @@ fn nature_from_db(text: Option<&str>) -> Nature {
     }
 }
 
+pub(crate) fn nature(conn: &Connection, id: u64) -> Res<Nature> {
+    let text: Option<String> = conn
+        .query_row(
+            "SELECT nature FROM incident_natures WHERE incident = ?1",
+            [db(id)?],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(nature_from_db(text.as_deref()))
+}
+
+pub(crate) fn set_deploy(conn: &Connection, id: u64, deploy: &Deploy) -> Res<()> {
+    conn.execute(
+        "UPDATE incidents SET deploy_sha = ?2, deploy_previous_sha = ?3, deploy_scope = ?4, \
+         deploy_at = ?5 WHERE id = ?1",
+        params![
+            db(id)?,
+            deploy.sha.as_str(),
+            deploy.previous_sha.as_str(),
+            scope_text(deploy.scope),
+            db(deploy.at_unix)?
+        ],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn set_nature(conn: &Connection, id: u64, nature: Nature) -> Res<()> {
     conn.execute(
         "INSERT INTO incident_natures(incident, nature) VALUES (?1, ?2)",
@@ -133,7 +159,7 @@ pub(crate) fn load(conn: &Connection, id: u64) -> Res<Option<Stored>> {
         .optional()?)
 }
 
-pub(crate) fn mark_restart_executed(conn: &Connection, id: u64, at: u64) -> Res<()> {
+pub(crate) fn mark_action_executed(conn: &Connection, id: u64, at: u64) -> Res<()> {
     conn.execute(
         "UPDATE incidents SET restart_executed_at = ?2 WHERE id = ?1",
         params![db(id)?, db(at)?],

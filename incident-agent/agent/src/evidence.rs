@@ -2,12 +2,13 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use analyzer::{
-    Commit, Evidence, EvidenceError, EvidenceSource, LogLine, MetricSeries, Missing, Requests,
-    SeenPattern, Service, Window,
+    Commit, DeployFacts, Evidence, EvidenceError, EvidenceSource, LogLine, MetricSeries, Missing,
+    Requests, SeenPattern, Service, Window,
 };
-use incident::Deploy;
+use incident::{Deploy, DeployScope};
 
 use crate::http::Http;
+use crate::journal::DeployInfo;
 use crate::loki;
 use crate::metrics::METRICS;
 use crate::patterns::Patterns;
@@ -16,6 +17,8 @@ use crate::{github, prometheus};
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 const WEEK_SECS: u64 = 7 * 24 * 3600;
 const WEEK_HOURS: f64 = 168.0;
+const BEFORE_SECS: u64 = 900;
+const BEFORE_METRICS: [&str; 2] = ["http_5xx_per_second", "http_p95_seconds"];
 
 #[derive(Clone)]
 pub(crate) struct Github {
@@ -34,7 +37,7 @@ pub(crate) struct Sources {
 
 pub(crate) struct ForBatch {
     sources: Sources,
-    deploy: Option<Deploy>,
+    info: Option<DeployInfo>,
 }
 
 impl Sources {
@@ -60,10 +63,10 @@ impl Sources {
         }
     }
 
-    pub(crate) fn for_batch(&self, deploy: Option<Deploy>) -> ForBatch {
+    pub(crate) fn for_batch(&self, info: Option<DeployInfo>) -> ForBatch {
         ForBatch {
             sources: self.clone(),
-            deploy,
+            info,
         }
     }
 }
@@ -74,6 +77,35 @@ struct Metrics {
 }
 
 impl ForBatch {
+    fn deploy(&self) -> Option<&Deploy> {
+        self.info.as_ref().map(|info| &info.deploy)
+    }
+
+    fn deploy_facts(&self) -> Option<DeployFacts> {
+        let info = self.info.as_ref()?;
+        let sources = &self.sources;
+        let span = (
+            info.observing_since.saturating_sub(BEFORE_SECS),
+            info.observing_since,
+        );
+        let before = METRICS
+            .iter()
+            .filter(|spec| BEFORE_METRICS.contains(&spec.name))
+            .filter_map(|spec| {
+                prometheus::fetch(&sources.http, &sources.prometheus_url, spec, span).ok()
+            })
+            .flatten()
+            .collect();
+        Some(DeployFacts {
+            sha: info.deploy.sha.as_str().to_owned(),
+            observing_since_unix: info.observing_since,
+            settled_at_unix: info.settled.then_some(info.deploy.at_unix),
+            rollbackable: info.deploy.scope == DeployScope::Backend,
+            before,
+            target_ran_secs: info.target_ran_secs,
+        })
+    }
+
     fn metrics(&self, window: &Window) -> Metrics {
         let sources = &self.sources;
         let span = (window.from_unix, window.to_unix);
@@ -99,7 +131,7 @@ impl ForBatch {
     }
 
     fn commits(&self) -> Vec<Commit> {
-        let (Some(github), Some(deploy)) = (&self.sources.github, &self.deploy) else {
+        let (Some(github), Some(deploy)) = (&self.sources.github, self.deploy()) else {
             return Vec::new();
         };
         match github::changed_files(&self.sources.http, github, deploy) {
@@ -113,11 +145,7 @@ impl ForBatch {
 
     fn history(&self, from_unix: u64, to_unix: u64) -> Option<Vec<SeenPattern>> {
         let mut patterns = Patterns::open(&self.sources.patterns_path)?;
-        let synced = patterns.sync(
-            |span| self.backend_logs(span),
-            to_unix,
-            self.deploy.as_ref(),
-        );
+        let synced = patterns.sync(|span| self.backend_logs(span), to_unix, self.deploy());
         synced.then(|| patterns.seen_before(from_unix)).flatten()
     }
 
@@ -181,6 +209,7 @@ impl EvidenceSource for ForBatch {
             commits: self.commits(),
             metrics: metrics.series,
             missing,
+            deploy: self.deploy_facts(),
         })
     }
 }

@@ -112,7 +112,7 @@ impl Proposal<Approved> {
     pub(crate) fn into_request(self, now_unix: u64) -> Res<ActionRequest> {
         let request_id = RequestId::try_from(format!(
             "req-{}-{}-{}",
-            self.incident, self.issued_at, self.attempt
+            self.incident, self.id, self.attempt
         ))?;
         let incident_id = IncidentId::try_from(format!("inc-{}", self.incident))?;
         let action = match self.action {
