@@ -36,13 +36,43 @@ struct Entry {
     why: String,
 }
 
+struct Gaps(HashMap<String, String>);
+
+impl<'de> Deserialize<'de> for Gaps {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Pairs;
+        impl<'de> serde::de::Visitor<'de> for Pairs {
+            type Value = Gaps;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("사례 id를 키로 하는 객체")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Gaps, A::Error> {
+                let mut gaps = HashMap::new();
+                while let Some((id, reason)) = map.next_entry::<String, String>()? {
+                    if gaps.contains_key(&id) {
+                        return Err(serde::de::Error::custom(format!(
+                            "{id}: 알려진 한계가 중복됨"
+                        )));
+                    }
+                    gaps.insert(id, reason);
+                }
+                Ok(Gaps(gaps))
+            }
+        }
+        deserializer.deserialize_map(Pairs)
+    }
+}
+
 pub(crate) fn parse(
     json: &str,
     gaps_json: &str,
 ) -> Result<(Vec<Scenario>, Vec<Expectation>), String> {
     let entries: Vec<Entry> = serde_json::from_str(json).map_err(|error| error.to_string())?;
-    let gaps: HashMap<String, String> =
-        serde_json::from_str(gaps_json).map_err(|error| error.to_string())?;
+    let gaps = serde_json::from_str::<Gaps>(gaps_json)
+        .map_err(|error| error.to_string())?
+        .0;
     if let Some(unknown) = gaps.keys().find(|id| !entries.iter().any(|e| &e.id == *id)) {
         return Err(format!("{unknown}: 알려진 한계가 가리키는 사례가 없다"));
     }
@@ -209,6 +239,11 @@ mod tests {
 
         let error = parse(SAMPLE, r#"{"nope": "x"}"#).err().unwrap();
         assert!(error.contains("nope"), "{error}");
+        let duplicate = parse(SAMPLE, r#"{"neg": "a", "neg": "b"}"#).err().unwrap();
+        assert!(
+            duplicate.contains("neg: 알려진 한계가 중복됨"),
+            "{duplicate}"
+        );
         let blank = parse(SAMPLE, r#"{"neg": " "}"#).err().unwrap();
         assert!(blank.contains("neg: 알려진 한계"), "{blank}");
     }
