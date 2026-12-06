@@ -6,6 +6,7 @@ const SECTIONS: [&str; 4] = ["증상", "원인", "확인할 것", "조치"];
 const SYMPTOM: usize = 0;
 const CAUSE: usize = 1;
 const ACTION: usize = 3;
+const MAX_ACTION_CHARS: usize = 400;
 const MIN_MESSAGE_LETTERS: usize = 12;
 
 pub(crate) struct Rejection {
@@ -53,6 +54,11 @@ pub(crate) fn parse(text: &str) -> Result<Doc, Rejection> {
         sections.push(section_text(&lines, &headings, name)?);
     }
     let visitor_triggerable = visitor_flag(&visitor)?;
+    if sections[ACTION].chars().count() > MAX_ACTION_CHARS {
+        return Err(Rejection::malformed(format!(
+            "조치 절이 {MAX_ACTION_CHARS}자를 넘음: 안내에 인용할 때 잘리지 않아야 함"
+        )));
+    }
     check_pattern(&pattern, &logger)?;
     check_confirmed(&confirmed)?;
     Ok(Doc {

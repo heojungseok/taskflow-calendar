@@ -4,7 +4,6 @@ use analyzer::{
 };
 
 const MARKDOWN: &str = "\\*_~`|#[]()<>@";
-const ACTION_QUOTE_CHARS: usize = 400;
 
 pub(crate) fn safe(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
@@ -23,25 +22,14 @@ pub(crate) fn safe(text: &str) -> String {
 
 pub(crate) fn known_incident_text(known: &KnownMatch) -> String {
     let origin = match known.origin {
-        KnowledgeOrigin::Operation => "운영 확인",
-        KnowledgeOrigin::Repro => "재현만 확인, 운영에서는 검증 전",
+        KnowledgeOrigin::Operation => "문서 근거: 운영",
+        KnowledgeOrigin::Repro => "문서 근거: 재현만, 운영 검증 전",
     };
+    let source = safe(&known.source);
     format!(
-        "알려진 장애: {} ({origin})\n문서의 조치(인용): {}",
-        safe(&known.source),
-        quoted(&known.action)
+        "알려진 장애: {source} ({origin})\n{source}의 조치(인용): {}",
+        safe(known.action.trim())
     )
-}
-
-fn quoted(action: &str) -> String {
-    let action = action.trim();
-    let kept: String = action.chars().take(ACTION_QUOTE_CHARS).collect();
-    let cut = if action.chars().count() > ACTION_QUOTE_CHARS {
-        "…"
-    } else {
-        ""
-    };
-    format!("{}{cut}", safe(&kept))
 }
 
 pub(crate) fn missing_text(missing: &[Missing]) -> Option<String> {

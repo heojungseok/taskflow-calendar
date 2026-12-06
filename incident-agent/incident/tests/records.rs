@@ -306,7 +306,7 @@ fn draft_names_the_known_incident_and_its_evidence_source_without_the_action_tex
     .expect("draft");
 
     assert!(
-        markdown.contains("- 알려진 장애: a-doc.md (근거: 재현)"),
+        markdown.contains("- 알려진 장애: a-doc.md (문서 근거 출처: 재현)"),
         "{markdown}"
     );
     assert!(!markdown.contains("문서에 적힌 조치 본문"), "{markdown}");

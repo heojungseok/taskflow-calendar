@@ -28,7 +28,10 @@ pub(crate) fn summarize(report: &Report) -> String {
             KnowledgeOrigin::Operation => "운영",
             KnowledgeOrigin::Repro => "재현",
         };
-        lines.push(format!("- 알려진 장애: {} (근거: {origin})", known.source));
+        lines.push(format!(
+            "- 알려진 장애: {} (문서 근거 출처: {origin})",
+            known.source
+        ));
     }
     lines.extend(report.suspects.iter().map(suspect_line));
     lines.join("\n")
