@@ -144,8 +144,5 @@ fn reproduced_document_is_attached_but_never_skips_analysis() {
 
     let known = reports[0].known_incident.as_ref().expect("known");
     assert_eq!(known.source, "db-pool.md");
-    assert_ne!(
-        reports[0].analysis,
-        Analysis::Skipped(SkipReason::KnownIncident)
-    );
+    assert_eq!(reports[0].analysis, Analysis::Unknown);
 }

@@ -26,8 +26,8 @@ pub use fingerprint::{LogPattern, log_pattern};
 pub use knowledge_file::{IssueKind, KnowledgeIssue, load_knowledge};
 pub use model::{
     Alert, Analysis, Blame, Commit, Condition, Confidence, DeployFacts, ErrorGroup, Evidence,
-    Guess, Knowledge, KnownIncident, KnownMatch, LogLine, MetricSeries, Missing, Nature, Origin,
-    Report, Requests, SeenPattern, Service, SkipReason, Suspect, Trail, Window,
+    Guess, Knowledge, KnowledgeOrigin, KnownIncident, KnownMatch, LogLine, MetricSeries, Missing,
+    Nature, Report, Requests, SeenPattern, Service, SkipReason, Suspect, Trail, Window,
 };
 pub use ports::{Clock, EvidenceError, EvidenceSource, Model, ModelError};
 pub use triage::triage;

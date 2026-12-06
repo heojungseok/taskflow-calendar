@@ -100,7 +100,7 @@ pub struct LogLine {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Origin {
+pub enum KnowledgeOrigin {
     Repro,
     Operation,
 }
@@ -110,7 +110,7 @@ pub struct KnownIncident {
     source: String,
     signature: String,
     visitor_triggerable: bool,
-    origin: Origin,
+    origin: KnowledgeOrigin,
 }
 
 impl KnownIncident {
@@ -118,7 +118,7 @@ impl KnownIncident {
         source: String,
         signature: String,
         visitor_triggerable: bool,
-        origin: Origin,
+        origin: KnowledgeOrigin,
     ) -> Self {
         Self {
             source,
@@ -128,7 +128,7 @@ impl KnownIncident {
         }
     }
 
-    pub fn origin(&self) -> Origin {
+    pub fn origin(&self) -> KnowledgeOrigin {
         self.origin
     }
 
@@ -149,12 +149,12 @@ impl KnownIncident {
 pub struct KnownMatch {
     pub source: String,
     pub visitor_triggerable: bool,
-    pub origin: Origin,
+    pub origin: KnowledgeOrigin,
 }
 
 impl KnownMatch {
     pub(crate) fn answers_without_model(&self) -> bool {
-        self.origin == Origin::Operation && !self.visitor_triggerable
+        self.origin == KnowledgeOrigin::Operation && !self.visitor_triggerable
     }
 }
 
