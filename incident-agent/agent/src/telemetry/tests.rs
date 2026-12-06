@@ -219,3 +219,21 @@ fn t43_모델_호출을_결과별로_세고_결과별_시간을_더한다() {
     let ok_seconds = series_value(&text, "incident_agent_model_seconds_total{result=\"ok\"}");
     assert!(ok_seconds >= 0.03, "{text}");
 }
+
+#[test]
+fn g11_모델_답은_글자_수와_원문을_한_줄로_남기고_길면_자른다() {
+    assert_eq!(
+        answer_log_text("{\"cause\":\n\"x\""),
+        "model answer 13 chars: {\"cause\": \"x\""
+    );
+    let long = "가".repeat(MAX_ANSWER_LOG_CHARS + 5);
+    let text = answer_log_text(&long);
+    assert!(
+        text.starts_with(&format!(
+            "model answer {} chars: ",
+            MAX_ANSWER_LOG_CHARS + 5
+        )),
+        "{text}"
+    );
+    assert_eq!(text.matches('가').count(), MAX_ANSWER_LOG_CHARS);
+}
