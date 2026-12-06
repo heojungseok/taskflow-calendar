@@ -1,0 +1,3 @@
+{
+  "general-neg-1": "블라인드 생성자는 라벨을 라이브 문서 4개 기준으로 none이라 정했다. 그런데 초안 NPE 문서(unexpected-null-pointer.md)의 식별 패턴은 GlobalExceptionHandler를 거치는 모든 NullPointerException에 걸린다. 독립 사례가 같은 약점을 다시 보여 주므로 그 초안은 확정하지 않는다."
+}

@@ -13,6 +13,7 @@ mod scenario_run;
 mod scenario_set;
 mod scenarios;
 mod score;
+mod synthetic;
 mod variants;
 
 use std::env;
