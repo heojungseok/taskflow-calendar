@@ -7,8 +7,8 @@ use crate::grouping::group_alerts;
 use crate::known::match_known;
 use crate::metric::first_changed_metric;
 use crate::model::{
-    Alert, Analysis, Blame, Evidence, Knowledge, Missing, Report, Service, SkipReason, Suspect,
-    Trail, Window,
+    Alert, Analysis, Blame, Evidence, Knowledge, KnownMatch, Missing, Report, Service, SkipReason,
+    Suspect, Trail, Window,
 };
 use crate::nature::nature_of;
 use crate::new_error::{can_judge_new, error_suspects};
@@ -49,7 +49,7 @@ fn report_for(
     let blame = blame_of(&collected, &suspects, nature);
     let (analysis, summary, sent_lines) = if known_incident
         .as_ref()
-        .is_some_and(|known| !known.visitor_triggerable)
+        .is_some_and(KnownMatch::answers_without_model)
     {
         (Analysis::Skipped(SkipReason::KnownIncident), None, 0)
     } else {

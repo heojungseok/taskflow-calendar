@@ -149,6 +149,13 @@ impl KnownIncident {
 pub struct KnownMatch {
     pub source: String,
     pub visitor_triggerable: bool,
+    pub origin: Origin,
+}
+
+impl KnownMatch {
+    pub(crate) fn answers_without_model(&self) -> bool {
+        self.origin == Origin::Operation && !self.visitor_triggerable
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
