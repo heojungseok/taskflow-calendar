@@ -109,6 +109,23 @@ fn visitor_flag_is_required_and_read() {
 }
 
 #[test]
+fn search_text_is_the_title_symptom_and_cause_without_the_action() {
+    let text = knowledge_doc(REFRESH, OUTBOX, "불가", CONFIRMED)
+        .replace("# 문서", "# 토큰 갱신 실패")
+        .replace("## 증상\nx", "## 증상\n캘린더에 반영되지 않는다")
+        .replace("## 원인\nx", "## 원인\nrefresh token이 폐기됐다")
+        .replace("## 조치\nx", "## 조치\n다시 연결한다");
+    let (knowledge, _) = single("search-text", text);
+
+    let search_text = knowledge.incidents()[0].search_text();
+
+    assert_eq!(
+        search_text,
+        "토큰 갱신 실패\n캘린더에 반영되지 않는다\nrefresh token이 폐기됐다"
+    );
+}
+
+#[test]
 fn evidence_source_is_required_and_must_be_repro_or_operation() {
     let doc = knowledge_doc(REFRESH, OUTBOX, "불가", CONFIRMED);
     for text in [

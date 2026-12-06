@@ -23,6 +23,7 @@ pub(crate) struct Doc {
     pub(crate) signature: String,
     pub(crate) visitor_triggerable: bool,
     pub(crate) origin: KnowledgeOrigin,
+    pub(crate) search_text: String,
 }
 
 pub(crate) fn parse(text: &str) -> Result<Doc, Rejection> {
@@ -43,8 +44,9 @@ pub(crate) fn parse(text: &str) -> Result<Doc, Rejection> {
     let visitor = bullet(header, "방문자 유발")?;
     let origin = origin_flag(&bullet(header, "근거 출처")?)?;
     let confirmed = bullet(header, "확정")?;
+    let mut sections = Vec::new();
     for name in SECTIONS {
-        section_is_filled(&lines, &headings, name)?;
+        sections.push(section_text(&lines, &headings, name)?);
     }
     let visitor_triggerable = visitor_flag(&visitor)?;
     check_pattern(&pattern, &logger)?;
@@ -53,7 +55,13 @@ pub(crate) fn parse(text: &str) -> Result<Doc, Rejection> {
         signature: pattern,
         visitor_triggerable,
         origin,
+        search_text: search_text(&lines, &sections),
     })
+}
+
+fn search_text(lines: &[&str], sections: &[String]) -> String {
+    let title = lines[0].trim_start_matches("# ").trim();
+    format!("{title}\n{}\n{}", sections[0], sections[1])
 }
 
 fn headings<'a>(lines: &[&'a str]) -> Vec<(usize, &'a str)> {
@@ -87,11 +95,11 @@ fn backticked(value: &str) -> String {
     value.trim_matches('`').trim().to_owned()
 }
 
-fn section_is_filled(
+fn section_text(
     lines: &[&str],
     headings: &[(usize, &str)],
     name: &str,
-) -> Result<(), Rejection> {
+) -> Result<String, Rejection> {
     let Some(position) = headings.iter().position(|(_, heading)| *heading == name) else {
         return Err(Rejection::malformed(format!("{name} 절이 없음")));
     };
@@ -99,10 +107,11 @@ fn section_is_filled(
     let end = headings
         .get(position + 1)
         .map_or(lines.len(), |(index, _)| *index);
-    if lines[start..end].iter().all(|line| line.trim().is_empty()) {
+    let text = lines[start..end].join("\n").trim().to_owned();
+    if text.is_empty() {
         return Err(Rejection::malformed(format!("{name} 절이 비어 있음")));
     }
-    Ok(())
+    Ok(text)
 }
 
 fn visitor_flag(value: &str) -> Result<bool, Rejection> {
