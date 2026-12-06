@@ -19,6 +19,7 @@ const MODEL_CALLS: &str = "incident_agent_model_calls_total";
 const MODEL_SECONDS: &str = "incident_agent_model_seconds_total";
 const DISCORD_FAILURES: &str = "incident_agent_discord_failures_total";
 const MAX_LOG_CHARS: usize = 300;
+const MAX_ANSWER_LOG_CHARS: usize = 1900;
 
 const SKIP_REASONS: [SkipReason; 7] = [
     SkipReason::ModelTimeout,
@@ -220,18 +221,29 @@ impl<M: Model> Model for Timed<M> {
         self.telemetry
             .add(MODEL_SECONDS, &labels, started.elapsed().as_secs_f64());
         self.telemetry.add(MODEL_CALLS, &labels, 1.0);
-        if let Err(error) = &answer {
-            crate::syslog::line(&format!("model failed: {}", log_text(error)));
+        match &answer {
+            Ok(text) => crate::syslog::line(&answer_log_text(text)),
+            Err(error) => crate::syslog::line(&format!("model failed: {}", log_text(error))),
         }
         answer
     }
 }
 
 fn log_text(error: &ModelError) -> String {
-    error
-        .to_string()
-        .chars()
-        .take(MAX_LOG_CHARS)
+    one_line(&error.to_string(), MAX_LOG_CHARS)
+}
+
+fn answer_log_text(answer: &str) -> String {
+    format!(
+        "model answer {} chars: {}",
+        answer.chars().count(),
+        one_line(answer, MAX_ANSWER_LOG_CHARS)
+    )
+}
+
+fn one_line(text: &str, max_chars: usize) -> String {
+    text.chars()
+        .take(max_chars)
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect()
 }
