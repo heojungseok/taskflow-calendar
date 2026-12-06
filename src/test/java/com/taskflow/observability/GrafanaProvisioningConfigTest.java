@@ -46,7 +46,9 @@ class GrafanaProvisioningConfigTest {
                         "Google 가입 사용자",
                         "Google 신규 사용자 (24h)",
                         "활성 DEMO 세션",
-                        "LLM 호출",
+                        "LLM 호출 결과",
+                        "LLM 한도 거절 (이유별, 5m)",
+                        "Task 쓰기 한도 거절 (5m)",
                         "LLM p95",
                         "Cache 처리율",
                         "JVM heap",
@@ -96,7 +98,7 @@ class GrafanaProvisioningConfigTest {
         assertThat(alerts.lines()
                         .filter(line -> line.startsWith("      - uid: taskflow-") && !line.contains("discord"))
                         .count())
-                .isEqualTo(18);
+                .isEqualTo(19);
     }
 
     @Test
@@ -110,7 +112,7 @@ class GrafanaProvisioningConfigTest {
 
         JsonNode dashboard =
                 new ObjectMapper().readTree(Files.readString(Path.of("deploy/grafana/dashboards/taskflow.json")));
-        assertThat(List.of("LLM 호출", "LLM 성공·실패", "LLM p95", "LLM 실패 (10m)"))
+        assertThat(List.of("LLM 호출 결과", "LLM p95", "LLM 실패 (10m)"))
                 .allSatisfy(title -> assertThat(findPanel(dashboard.path("panels"), title)
                                 .path("targets")
                                 .get(0)
