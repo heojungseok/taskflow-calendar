@@ -12,6 +12,7 @@ analyzer = { path = "../analyzer" }
 axum = "0.8.9"
 contract = { path = "../contract" }
 journal = { path = "../journal" }
+mcp = { path = "../mcp" }
 incident = { path = "../incident" }
 ollama = { path = "../ollama" }
 rusqlite = { version = "0.43.0", features = ["bundled"] }

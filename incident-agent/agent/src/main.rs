@@ -16,6 +16,7 @@ mod grafana;
 mod http;
 mod journal;
 mod loki;
+mod mcp_command;
 mod metrics;
 mod patterns;
 mod prometheus;
@@ -165,6 +166,9 @@ async fn serve(config: Config) -> Result<(), String> {
 }
 
 fn run() -> Result<(), String> {
+    if std::env::args().nth(1).as_deref() == Some("mcp") {
+        return mcp_command::run();
+    }
     let config = config::load(|key| std::env::var(key).ok()).map_err(|error| error.to_string())?;
     if let Some(addr) = &config.syslog_addr
         && let Err(error) = syslog::init(addr)
