@@ -8,6 +8,7 @@ mod retrieval_score;
 mod run;
 mod scenario_expect;
 mod scenario_judge;
+mod scenario_report;
 mod scenario_run;
 mod scenarios;
 mod score;
