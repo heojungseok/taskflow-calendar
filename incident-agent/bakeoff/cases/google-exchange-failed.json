@@ -1,0 +1,73 @@
+{
+  "name": "google-exchange-failed",
+  "origin": "재현: 방문자 3명이 Google 로그인 콜백까지 갔으나 authorization code가 유효하지 않아 토큰 교환이 실패했다(실제 Google 토큰 엔드포인트가 거절하거나 네트워크가 막힌 상황)",
+  "alert": {
+    "name": "backend error logs",
+    "service": "backend",
+    "starts_at_unix": 1796543931
+  },
+  "now_unix": 1796543961,
+  "logs": [
+    {
+      "service": "backend",
+      "at_unix": 1796543583,
+      "text": "WARN  main/org.hibernate.orm.deprecation : HHH90000025: PostgreSQLDialect does not need to be specified explicitly using 'hibernate.dialect' (remove the property setting and it will be selected by default)"
+    },
+    {
+      "service": "backend",
+      "at_unix": 1796543584,
+      "text": "WARN  main/i.n.r.d.DnsServerAddressStreamProviders : Can not find io.netty.resolver.dns.macos.MacOSDnsServerAddressStreamProvider in the classpath, fallback to system defaults. This may result in incorrect DNS resolutions on MacOS. Check whether you have a dependency on 'io.netty:netty-resolver-dns-native-macos'"
+    },
+    {
+      "service": "backend",
+      "at_unix": 1796543886,
+      "text": "ERROR http-nio-8080-exec-1/c.t.i.oauth.GoogleOAuthService : Google token exchange failed. errorType=TokenResponseException traceId=173fd9c5ca36915c"
+    },
+    {
+      "service": "backend",
+      "at_unix": 1796543886,
+      "text": "WARN  http-nio-8080-exec-1/c.t.i.web.GoogleOAuthController : OAuth callback failed. reason=server_error traceId=173fd9c5ca36915c"
+    },
+    {
+      "service": "backend",
+      "at_unix": 1796543891,
+      "text": "ERROR http-nio-8080-exec-5/c.t.i.oauth.GoogleOAuthService : Google token exchange failed. errorType=TokenResponseException traceId=f5b7912b2048cbb6"
+    },
+    {
+      "service": "backend",
+      "at_unix": 1796543891,
+      "text": "WARN  http-nio-8080-exec-5/c.t.i.web.GoogleOAuthController : OAuth callback failed. reason=server_error traceId=f5b7912b2048cbb6"
+    },
+    {
+      "service": "backend",
+      "at_unix": 1796543896,
+      "text": "ERROR http-nio-8080-exec-9/c.t.i.oauth.GoogleOAuthService : Google token exchange failed. errorType=TokenResponseException traceId=6bb3b4ff46421a35"
+    },
+    {
+      "service": "backend",
+      "at_unix": 1796543896,
+      "text": "WARN  http-nio-8080-exec-9/c.t.i.web.GoogleOAuthController : OAuth callback failed. reason=server_error traceId=6bb3b4ff46421a35"
+    }
+  ],
+  "baseline_logs": [],
+  "commits": [],
+  "metrics": [],
+  "answer": {
+    "suspect": {
+      "new_error": {
+        "logger": "c.t.i.oauth.GoogleOAuthService",
+        "contains": "Google token exchange failed"
+      }
+    },
+    "line": "Google token exchange failed",
+    "keywords": [
+      "google",
+      "구글",
+      "oauth",
+      "토큰",
+      "교환",
+      "code",
+      "코드"
+    ]
+  }
+}

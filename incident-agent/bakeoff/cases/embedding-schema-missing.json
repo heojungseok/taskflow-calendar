@@ -1,0 +1,58 @@
+{
+  "name": "embedding-schema-missing",
+  "origin": "재현: 검색 임베딩 테이블이 없는 DB에 backend를 스키마 관리를 끄고 기동했다(배포 마이그레이션 전 상황). 기동 직후 ERROR 한 줄만 남고 다른 기능은 정상이다",
+  "alert": {
+    "name": "backend error logs",
+    "service": "backend",
+    "starts_at_unix": 1796543534
+  },
+  "now_unix": 1796543564,
+  "logs": [
+    {
+      "service": "backend",
+      "at_unix": 1796543347,
+      "text": "WARN  main/org.hibernate.orm.deprecation : HHH90000025: PostgreSQLDialect does not need to be specified explicitly using 'hibernate.dialect' (remove the property setting and it will be selected by default)"
+    },
+    {
+      "service": "backend",
+      "at_unix": 1796543348,
+      "text": "WARN  main/i.n.r.d.DnsServerAddressStreamProviders : Can not find io.netty.resolver.dns.macos.MacOSDnsServerAddressStreamProvider in the classpath, fallback to system defaults. This may result in incorrect DNS resolutions on MacOS. Check whether you have a dependency on 'io.netty:netty-resolver-dns-native-macos'"
+    },
+    {
+      "service": "backend",
+      "at_unix": 1796543472,
+      "text": "WARN  main/org.hibernate.orm.deprecation : HHH90000025: PostgreSQLDialect does not need to be specified explicitly using 'hibernate.dialect' (remove the property setting and it will be selected by default)"
+    },
+    {
+      "service": "backend",
+      "at_unix": 1796543473,
+      "text": "WARN  main/i.n.r.d.DnsServerAddressStreamProviders : Can not find io.netty.resolver.dns.macos.MacOSDnsServerAddressStreamProvider in the classpath, fallback to system defaults. This may result in incorrect DNS resolutions on MacOS. Check whether you have a dependency on 'io.netty:netty-resolver-dns-native-macos'"
+    },
+    {
+      "service": "backend",
+      "at_unix": 1796543473,
+      "text": "ERROR main/c.t.a.s.TaskSearchEmbeddingStore : Task search embedding schema missing. Run the deployment migration first."
+    }
+  ],
+  "baseline_logs": [],
+  "commits": [],
+  "metrics": [],
+  "answer": {
+    "suspect": {
+      "new_error": {
+        "logger": "c.t.a.s.TaskSearchEmbeddingStore",
+        "contains": "Task search embedding schema missing"
+      }
+    },
+    "line": "Task search embedding schema missing",
+    "keywords": [
+      "임베딩",
+      "검색",
+      "embedding",
+      "스키마",
+      "테이블",
+      "migration",
+      "마이그레이션"
+    ]
+  }
+}

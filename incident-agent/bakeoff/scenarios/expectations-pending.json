@@ -1,8 +1,0 @@
-[
-  {"name": "embedding-schema-missing", "kind": "재현", "document": "task-search-embedding-schema-missing.md",
-   "model_called": false},
-  {"name": "google-exchange-failed", "kind": "재현", "document": "google-oauth-token-exchange-failed.md",
-   "model_called": true},
-  {"name": "redis-down", "kind": "재현", "document": "none",
-   "blame": ["not_deploy"]}
-]

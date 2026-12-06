@@ -153,7 +153,11 @@ pub(crate) fn render(rows: &[Row]) -> String {
         })
         .collect();
     if !notes.is_empty() {
-        let _ = writeln!(out, "\n## 기대 수정 기록\n\n{}", notes.join("\n"));
+        let _ = writeln!(
+            out,
+            "\n## 기대 메모 (수정 기록 포함)\n\n{}",
+            notes.join("\n")
+        );
     }
     out
 }

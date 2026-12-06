@@ -23,5 +23,11 @@
   {"name": "flyway-checksum", "kind": "합성", "document": "none", "model_called": true},
   {"name": "unknown-latency-broken-pipe", "kind": "합성", "document": "none", "model_called": true},
   {"name": "unknown-cpu-no-logs", "kind": "합성", "document": "none",
-   "suspects_include": ["first_changed_metric"]}
+   "suspects_include": ["first_changed_metric"]},
+  {"name": "embedding-schema-missing", "kind": "재현", "document": "task-search-embedding-schema-missing.md",
+   "model_called": false},
+  {"name": "google-exchange-failed", "kind": "재현", "document": "google-oauth-token-exchange-failed.md",
+   "model_called": true},
+  {"name": "redis-down", "kind": "재현", "document": "none", "blame": ["not_deploy"],
+   "note": "WARN만 남는 장애라 증거에 어떤 줄이 들어가는지 녹화 전에는 알 수 없어 model_called는 기대하지 않는다"}
 ]
