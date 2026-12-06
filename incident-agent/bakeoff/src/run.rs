@@ -27,7 +27,7 @@ pub(crate) struct ModelRun {
     pub(crate) memory_bytes: Option<u64>,
 }
 
-struct Fixed(Evidence);
+pub(crate) struct Fixed(pub(crate) Evidence);
 
 impl EvidenceSource for Fixed {
     fn collect(&self, _window: &Window, _services: &[Service]) -> Result<Evidence, EvidenceError> {
@@ -35,7 +35,7 @@ impl EvidenceSource for Fixed {
     }
 }
 
-struct At(u64);
+pub(crate) struct At(pub(crate) u64);
 
 impl Clock for At {
     fn now_unix(&self) -> u64 {
