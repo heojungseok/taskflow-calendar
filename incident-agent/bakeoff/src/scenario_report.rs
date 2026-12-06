@@ -15,10 +15,48 @@ pub(crate) struct Row {
     pub(crate) checks: Vec<Check>,
 }
 
-impl Row {
-    fn passed(&self) -> bool {
-        self.checks.iter().all(|check| check.ok)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Status {
+    Passed,
+    Failed,
+    KnownGap,
+    GapClosed,
+}
+
+impl Status {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Passed => "통과",
+            Self::Failed => "실패",
+            Self::KnownGap => "알려진 한계",
+            Self::GapClosed => "한계 해소",
+        }
     }
+}
+
+impl Row {
+    fn status(&self) -> Status {
+        let matched = self.checks.iter().all(|check| check.ok);
+        match (matched, self.expect.known_gap.is_some()) {
+            (true, false) => Status::Passed,
+            (false, false) => Status::Failed,
+            (false, true) => Status::KnownGap,
+            (true, true) => Status::GapClosed,
+        }
+    }
+}
+
+pub(crate) fn problems(rows: &[Row]) -> Vec<String> {
+    rows.iter()
+        .filter_map(|row| match row.status() {
+            Status::GapClosed => Some(format!(
+                "{}: 알려진 한계가 해소됐다. 기대 파일에서 known_gap을 지운다",
+                row.expect.name
+            )),
+            Status::Failed => Some(format!("{}: 기대와 다르다", row.expect.name)),
+            Status::Passed | Status::KnownGap => None,
+        })
+        .collect()
 }
 
 pub(crate) fn evaluate(
@@ -66,9 +104,9 @@ pub(crate) fn render(rows: &[Row]) -> String {
     let _ = writeln!(out, "# 분석기 시나리오 결과\n");
     let _ = writeln!(
         out,
-        "| 출처 | 시나리오 | 전부 일치 | 정답 인용 | 틀린 인용 | 놓침 | 정답 없음 맞춤 |"
+        "| 출처 | 시나리오 | 전부 일치 | 정답 인용 | 틀린 인용 | 놓침 | 정답 없음 맞춤 | 알려진 한계 |"
     );
-    let _ = writeln!(out, "|---|---|---|---|---|---|---|");
+    let _ = writeln!(out, "|---|---|---|---|---|---|---|---|");
     for kind in [Kind::Repro, Kind::Synthetic, Kind::Operation] {
         let selected: Vec<&Row> = rows.iter().filter(|r| r.expect.kind == kind).collect();
         if selected.is_empty() {
@@ -78,14 +116,21 @@ pub(crate) fn render(rows: &[Row]) -> String {
         let counted = citations(&pairs);
         let _ = writeln!(
             out,
-            "| {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {} |",
             kind_label(kind),
             selected.len(),
-            selected.iter().filter(|r| r.passed()).count(),
+            selected
+                .iter()
+                .filter(|r| r.status() == Status::Passed)
+                .count(),
             counted.right,
             counted.wrong,
             counted.missed,
-            counted.correctly_none
+            counted.correctly_none,
+            selected
+                .iter()
+                .filter(|r| r.status() == Status::KnownGap)
+                .count()
         );
     }
     let _ = writeln!(out, "\n## 시나리오별\n");
@@ -125,7 +170,7 @@ fn row_line(row: &Row) -> String {
         kind_label(row.expect.kind),
         row.expect.document,
         row.actual.document,
-        if row.passed() { "통과" } else { "실패" },
+        row.status().label(),
         mismatches.join("; "),
         quote
     )
@@ -162,6 +207,7 @@ mod tests {
             blame: Some(vec![BlameKind::NotDeploy]),
             suspects_include: Vec::new(),
             nature: None,
+            known_gap: None,
         }
     }
 
@@ -177,6 +223,52 @@ mod tests {
 
         assert!(missing.contains("기대가 없는 시나리오: b"), "{missing}");
         assert!(orphan.contains("시나리오가 없는 기대: a"), "{orphan}");
+    }
+
+    #[test]
+    fn a_known_gap_is_reported_separately_and_a_closed_gap_or_a_failure_is_a_problem() {
+        let knowledge = Knowledge::default();
+        let mut gap = expectation("gap", Kind::Synthetic, "x.md");
+        gap.known_gap = Some("문구가 달라 못 찾음".to_owned());
+        let mut closed = expectation("closed", Kind::Synthetic, "none");
+        closed.known_gap = Some("이미 해소됨".to_owned());
+        let rows = evaluate(
+            &[
+                scenario("gap"),
+                scenario("closed"),
+                scenario("bad"),
+                scenario("ok"),
+            ],
+            &[
+                gap,
+                closed,
+                expectation("bad", Kind::Synthetic, "x.md"),
+                expectation("ok", Kind::Synthetic, "none"),
+            ],
+            &knowledge,
+        )
+        .unwrap();
+
+        let report = render(&rows);
+        let problems = problems(&rows);
+
+        assert!(
+            report.contains(
+                "| gap | 합성 | x.md → none | 알려진 한계 | 문서: 기대 x.md, 실제 none |  |"
+            ),
+            "{report}"
+        );
+        assert!(
+            report.contains("| closed | 합성 | none → none | 한계 해소 |  |  |"),
+            "{report}"
+        );
+        assert_eq!(
+            problems,
+            [
+                "closed: 알려진 한계가 해소됐다. 기대 파일에서 known_gap을 지운다",
+                "bad: 기대와 다르다"
+            ]
+        );
     }
 
     #[test]
@@ -196,8 +288,8 @@ mod tests {
         let report = render(&rows);
 
         for expected in [
-            "| 재현 | 2 | 1 | 0 | 0 | 1 | 1 |",
-            "| 합성 | 1 | 1 | 0 | 0 | 0 | 1 |",
+            "| 재현 | 2 | 1 | 0 | 0 | 1 | 1 | 0 |",
+            "| 합성 | 1 | 1 | 0 | 0 | 0 | 1 | 0 |",
             "| ok | 재현 | none → none | 통과 |  |  |",
             "| bad | 재현 | x.md → none | 실패 | 문서: 기대 x.md, 실제 none |  |",
         ] {

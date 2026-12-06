@@ -105,6 +105,7 @@ mod tests {
             blame: None,
             suspects_include: Vec::new(),
             nature: None,
+            known_gap: None,
         }
     }
 

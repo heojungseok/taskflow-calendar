@@ -86,6 +86,8 @@ pub(crate) struct Expectation {
     pub(crate) suspects_include: Vec<SuspectKind>,
     #[serde(default)]
     pub(crate) nature: Option<NatureKind>,
+    #[serde(default)]
+    pub(crate) known_gap: Option<String>,
 }
 
 pub(crate) const NO_DOCUMENT: &str = "none";
@@ -120,7 +122,8 @@ mod tests {
     fn a_valid_file_parses_with_optional_items_left_out() {
         let json = r#"[
           {"name":"a","kind":"재현","document":"x.md","model_called":true,
-           "blame":["certain","ambiguous"],"suspects_include":["first_changed_metric"],"nature":"burst"},
+           "blame":["certain","ambiguous"],"suspects_include":["first_changed_metric"],"nature":"burst",
+           "known_gap":"문구가 달라 정확 일치 못 함"},
           {"name":"b","kind":"합성","document":"none"}
         ]"#;
 
@@ -137,6 +140,11 @@ mod tests {
             [SuspectKind::FirstChangedMetric]
         );
         assert_eq!(parsed[0].nature, Some(NatureKind::Burst));
+        assert_eq!(
+            parsed[0].known_gap.as_deref(),
+            Some("문구가 달라 정확 일치 못 함")
+        );
+        assert_eq!(parsed[1].known_gap, None);
         assert_eq!(parsed[1].model_called, None);
         assert_eq!(parsed[1].blame, None);
         assert!(parsed[1].suspects_include.is_empty());
