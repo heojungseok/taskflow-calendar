@@ -1,4 +1,4 @@
-use analyzer::{Analysis, Report, Suspect};
+use analyzer::{Analysis, KnowledgeOrigin, Report, Suspect};
 
 use crate::Verdict;
 
@@ -24,7 +24,11 @@ fn suspect_line(suspect: &Suspect) -> String {
 pub(crate) fn summarize(report: &Report) -> String {
     let mut lines = Vec::new();
     if let Some(known) = &report.known_incident {
-        lines.push(format!("- 알려진 장애: {}", known.source));
+        let origin = match known.origin {
+            KnowledgeOrigin::Operation => "운영",
+            KnowledgeOrigin::Repro => "재현",
+        };
+        lines.push(format!("- 알려진 장애: {} (근거: {origin})", known.source));
     }
     lines.extend(report.suspects.iter().map(suspect_line));
     lines.join("\n")
