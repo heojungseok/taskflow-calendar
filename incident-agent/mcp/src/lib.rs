@@ -1,3 +1,4 @@
+mod bundle;
 #[cfg(test)]
 mod fixtures;
 mod recent;
