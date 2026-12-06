@@ -164,6 +164,7 @@ pub struct KnownMatch {
     pub source: String,
     pub visitor_triggerable: bool,
     pub origin: KnowledgeOrigin,
+    pub action: String,
 }
 
 impl KnownMatch {
