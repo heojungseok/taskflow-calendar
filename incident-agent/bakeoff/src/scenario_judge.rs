@@ -1,6 +1,8 @@
 use crate::scenario_expect::{Expectation, NO_DOCUMENT};
 use crate::scenario_run::Actual;
 
+pub(crate) const DOCUMENT_ITEM: &str = "문서";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Check {
     pub(crate) item: &'static str,
@@ -30,7 +32,7 @@ fn called(value: bool) -> String {
 
 pub(crate) fn judge(expect: &Expectation, actual: &Actual) -> Vec<Check> {
     let mut checks = vec![Check {
-        item: "문서",
+        item: DOCUMENT_ITEM,
         expected: expect.document.clone(),
         actual: actual.document.clone(),
         ok: expect.document == actual.document,

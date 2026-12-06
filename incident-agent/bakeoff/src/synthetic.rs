@@ -63,6 +63,15 @@ pub(crate) fn parse(
                 entry.id
             ));
         }
+        if entry.why.trim().is_empty() {
+            return Err(format!("{}: why는 비어 있을 수 없다", entry.id));
+        }
+        if gaps.get(&entry.id).is_some_and(|gap| gap.trim().is_empty()) {
+            return Err(format!(
+                "{}: 알려진 한계 사유는 비어 있을 수 없다",
+                entry.id
+            ));
+        }
         let (document, model_called) = label(&entry)?;
         expectations.push(Expectation {
             name: entry.id.clone(),
@@ -73,7 +82,7 @@ pub(crate) fn parse(
             suspects_include: Vec::new(),
             nature: None,
             known_gap: gaps.get(&entry.id).cloned(),
-            note: Some(entry.why.clone()),
+            note: None,
         });
         scenarios.push(scenario(entry));
     }
@@ -174,6 +183,10 @@ mod tests {
                 r#"[{"id":"a","positive_for":"none","logs":["x"],"why":"w","extra":1}]"#,
                 "extra",
             ),
+            (
+                r#"[{"id":"a","positive_for":"none","logs":["x"],"why":" "}]"#,
+                "a: why",
+            ),
         ] {
             let error = parse(json, "{}").err().unwrap();
             assert!(error.contains(keyword), "{json}: {error}");
@@ -196,5 +209,7 @@ mod tests {
 
         let error = parse(SAMPLE, r#"{"nope": "x"}"#).err().unwrap();
         assert!(error.contains("nope"), "{error}");
+        let blank = parse(SAMPLE, r#"{"neg": " "}"#).err().unwrap();
+        assert!(blank.contains("neg: 알려진 한계"), "{blank}");
     }
 }

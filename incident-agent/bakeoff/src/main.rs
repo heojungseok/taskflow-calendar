@@ -8,6 +8,7 @@ mod retrieval_score;
 mod run;
 mod scenario_expect;
 mod scenario_judge;
+mod scenario_render;
 mod scenario_report;
 mod scenario_run;
 mod scenario_set;
@@ -118,7 +119,7 @@ fn scenario_report_command() -> ExitCode {
     });
     match result {
         Ok(rows) => {
-            print!("{}", scenario_report::render(&rows));
+            print!("{}", scenario_render::render(&rows));
             if scenario_report::problems(&rows).is_empty() {
                 ExitCode::SUCCESS
             } else {

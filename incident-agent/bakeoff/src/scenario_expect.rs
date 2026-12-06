@@ -109,6 +109,14 @@ pub(crate) fn parse(json: &str) -> Result<Vec<Expectation>, String> {
                 "{name}: document는 {NO_DOCUMENT} 또는 .md 파일 이름이어야 한다"
             ));
         }
+        for (field, text) in [
+            ("known_gap", &expectation.known_gap),
+            ("note", &expectation.note),
+        ] {
+            if text.as_ref().is_some_and(|t| t.trim().is_empty()) {
+                return Err(format!("{name}: {field}는 비어 있을 수 없다"));
+            }
+        }
         if expectation.blame.as_ref().is_some_and(Vec::is_empty) {
             return Err(format!("{name}: blame을 쓰려면 하나 이상 적어야 한다"));
         }
@@ -119,6 +127,17 @@ pub(crate) fn parse(json: &str) -> Result<Vec<Expectation>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_known_gap_or_note_text_is_rejected() {
+        for field in ["known_gap", "note"] {
+            let json = format!(r#"[{{"name":"a","kind":"합성","document":"none","{field}":" "}}]"#);
+
+            let error = parse(&json).err().unwrap();
+
+            assert!(error.contains(&format!("a: {field}")), "{error}");
+        }
+    }
 
     #[test]
     fn a_valid_file_parses_with_optional_items_left_out() {

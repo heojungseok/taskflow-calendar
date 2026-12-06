@@ -36,7 +36,8 @@ pub(crate) fn load_expectations() -> Result<Vec<Expectation>, String> {
 mod tests {
     use super::*;
     use crate::retrieval::repository_knowledge;
-    use crate::scenario_report::{evaluate, problems, render};
+    use crate::scenario_render::render;
+    use crate::scenario_report::{evaluate, problems};
 
     #[test]
     fn every_scenario_matches_its_expectation_or_is_a_declared_known_gap() {

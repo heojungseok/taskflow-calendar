@@ -1,13 +1,9 @@
-use std::fmt::Write;
-
 use analyzer::Knowledge;
 
-use crate::scenario_expect::{Expectation, Kind};
-use crate::scenario_judge::{Check, citations, judge};
+use crate::scenario_expect::Expectation;
+use crate::scenario_judge::{Check, DOCUMENT_ITEM, judge};
 use crate::scenario_run::{Actual, run};
 use crate::scenarios::Scenario;
-
-const QUOTE_CHARS: usize = 60;
 
 pub(crate) struct Row {
     pub(crate) expect: Expectation,
@@ -16,7 +12,7 @@ pub(crate) struct Row {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Status {
+pub(crate) enum Status {
     Passed,
     Failed,
     KnownGap,
@@ -24,7 +20,7 @@ enum Status {
 }
 
 impl Status {
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Passed => "통과",
             Self::Failed => "실패",
@@ -35,13 +31,17 @@ impl Status {
 }
 
 impl Row {
-    fn status(&self) -> Status {
+    pub(crate) fn status(&self) -> Status {
         let matched = self.checks.iter().all(|check| check.ok);
+        let only_document_failed = self
+            .checks
+            .iter()
+            .all(|check| check.ok || check.item == DOCUMENT_ITEM);
         match (matched, self.expect.known_gap.is_some()) {
             (true, false) => Status::Passed,
-            (false, false) => Status::Failed,
-            (false, true) => Status::KnownGap,
             (true, true) => Status::GapClosed,
+            (false, true) if only_document_failed => Status::KnownGap,
+            (false, _) => Status::Failed,
         }
     }
 }
@@ -59,11 +59,23 @@ pub(crate) fn problems(rows: &[Row]) -> Vec<String> {
         .collect()
 }
 
+fn first_duplicate<'a>(names: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let mut seen = Vec::new();
+    names.into_iter().find(|name| {
+        let duplicate = seen.contains(name);
+        seen.push(*name);
+        duplicate
+    })
+}
+
 pub(crate) fn evaluate(
     scenarios: &[Scenario],
     expectations: &[Expectation],
     knowledge: &Knowledge,
 ) -> Result<Vec<Row>, String> {
+    if let Some(name) = first_duplicate(scenarios.iter().map(|s| s.name.as_str())) {
+        return Err(format!("{name}: 시나리오 이름이 중복됨"));
+    }
     if let Some(scenario) = scenarios
         .iter()
         .find(|s| !expectations.iter().any(|e| e.name == s.name))
@@ -91,114 +103,13 @@ pub(crate) fn evaluate(
         .collect())
 }
 
-fn kind_label(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Repro => "재현",
-        Kind::Synthetic => "합성",
-        Kind::Operation => "운영",
-    }
-}
-
-pub(crate) fn render(rows: &[Row]) -> String {
-    let mut out = String::new();
-    let _ = writeln!(out, "# 분석기 시나리오 결과\n");
-    let _ = writeln!(
-        out,
-        "| 출처 | 시나리오 | 전부 일치 | 정답 인용 | 틀린 인용 | 놓침 | 정답 없음 맞춤 | 알려진 한계 |"
-    );
-    let _ = writeln!(out, "|---|---|---|---|---|---|---|---|");
-    for kind in [Kind::Repro, Kind::Synthetic, Kind::Operation] {
-        let selected: Vec<&Row> = rows.iter().filter(|r| r.expect.kind == kind).collect();
-        if selected.is_empty() {
-            continue;
-        }
-        let pairs: Vec<_> = selected.iter().map(|r| (&r.expect, &r.actual)).collect();
-        let counted = citations(&pairs);
-        let _ = writeln!(
-            out,
-            "| {} | {} | {} | {} | {} | {} | {} | {} |",
-            kind_label(kind),
-            selected.len(),
-            selected
-                .iter()
-                .filter(|r| r.status() == Status::Passed)
-                .count(),
-            counted.right,
-            counted.wrong,
-            counted.missed,
-            counted.correctly_none,
-            selected
-                .iter()
-                .filter(|r| r.status() == Status::KnownGap)
-                .count()
-        );
-    }
-    let _ = writeln!(out, "\n## 시나리오별\n");
-    let _ = writeln!(
-        out,
-        "| 시나리오 | 출처 | 문서 | 결과 | 어긋난 항목 | 안내에 실릴 조치 인용 |"
-    );
-    let _ = writeln!(out, "|---|---|---|---|---|---|");
-    for row in rows {
-        let _ = writeln!(out, "{}", row_line(row));
-    }
-    let notes: Vec<String> = rows
-        .iter()
-        .filter_map(|row| {
-            Some(format!(
-                "- {}: {}",
-                row.expect.name,
-                row.expect.note.as_ref()?
-            ))
-        })
-        .collect();
-    if !notes.is_empty() {
-        let _ = writeln!(
-            out,
-            "\n## 기대 메모 (수정 기록 포함)\n\n{}",
-            notes.join("\n")
-        );
-    }
-    out
-}
-
-fn row_line(row: &Row) -> String {
-    let mismatches: Vec<String> = row
-        .checks
-        .iter()
-        .filter(|check| !check.ok)
-        .map(|check| {
-            format!(
-                "{}: 기대 {}, 실제 {}",
-                check.item, check.expected, check.actual
-            )
-        })
-        .collect();
-    let quote = row.actual.action.as_deref().map_or(String::new(), |text| {
-        let flat: String = text
-            .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect();
-        flat.chars().take(QUOTE_CHARS).collect()
-    });
-    format!(
-        "| {} | {} | {} → {} | {} | {} | {} |",
-        row.expect.name,
-        kind_label(row.expect.kind),
-        row.expect.document,
-        row.actual.document,
-        row.status().label(),
-        mismatches.join("; "),
-        quote
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use analyzer::{Evidence, Service};
 
     use super::*;
-    use crate::scenario_expect::BlameKind;
+    use crate::scenario_expect::{BlameKind, Kind};
+    use crate::scenario_render::render;
     use crate::score::Expect;
 
     fn scenario(name: &str) -> Scenario {
@@ -289,6 +200,32 @@ mod tests {
                 "bad: 기대와 다르다"
             ]
         );
+    }
+
+    #[test]
+    fn a_declared_gap_only_excuses_the_document_check() {
+        let mut gap = expectation("gap", Kind::Synthetic, "x.md");
+        gap.known_gap = Some("문구가 달라 못 찾음".to_owned());
+        gap.blame = Some(vec![BlameKind::Certain]);
+
+        let rows = evaluate(&[scenario("gap")], &[gap], &Knowledge::default()).unwrap();
+
+        assert_eq!(problems(&rows), ["gap: 기대와 다르다"]);
+    }
+
+    #[test]
+    fn duplicate_scenario_names_are_rejected_even_across_sources() {
+        let known = [expectation("a", Kind::Repro, "none")];
+
+        let error = evaluate(
+            &[scenario("a"), scenario("a")],
+            &known,
+            &Knowledge::default(),
+        )
+        .err()
+        .unwrap();
+
+        assert!(error.contains("a: 시나리오 이름이 중복됨"), "{error}");
     }
 
     #[test]

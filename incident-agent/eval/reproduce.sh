@@ -29,11 +29,13 @@ start_backend() {
 }
 
 cleanup() {
-  pkill -f "k6 run -q" || true
-  stop_backend
+  set +e
   docker start taskflow-postgres >/dev/null
   [ -z "$renamed" ] || docker exec taskflow-postgres psql -U taskflow -d taskflow \
-    -c "ALTER TABLE IF EXISTS task_search_embeddings_eval_hold RENAME TO task_search_embeddings" >/dev/null
+    -c "ALTER TABLE IF EXISTS task_search_embeddings_eval_hold RENAME TO task_search_embeddings" >/dev/null \
+    || echo "복원 실패: task_search_embeddings_eval_hold를 task_search_embeddings로 되돌려야 한다" >&2
+  pkill -f "k6 run -q"
+  stop_backend
   [ ! -d "$work/bug" ] || { git -C "$repo" worktree remove --force "$work/bug"; git -C "$repo" branch -D eval/sort-tasks-by-due >/dev/null; }
   (cd "$eval_dir" && docker compose down >/dev/null 2>&1)
 }
@@ -108,18 +110,19 @@ case "$case_name" in
     log_files="$main_log $work/restart.log"
     alert_at=$(($(date +%s) + 60))
     origin="재현: 검색 임베딩 테이블이 없는 DB에 backend를 스키마 관리를 끄고 기동했다(배포 마이그레이션 전 상황). 기동 직후 ERROR 한 줄만 남고 다른 기능은 정상이다"
-    answer=null ;;
+    answer='{"suspect":{"new_error":{"logger":"c.t.a.s.TaskSearchEmbeddingStore","contains":"Task search embedding schema missing"}},"line":"Task search embedding schema missing","keywords":["임베딩","검색","embedding","스키마","테이블","migration","마이그레이션"]}' ;;
   google-exchange-failed)
     for attempt in 1 2 3; do
       jar="$work/oauth-$attempt.jar"
-      url=$(curl -fsS -c "$jar" localhost:8080/api/oauth/google/authorize | jq -r .data.authorizeUrl)
+      body=$(curl -fsS -c "$jar" localhost:8080/api/oauth/google/authorize)
+      url=$(printf '%s' "$body" | jq -er .data.authorizeUrl)
       state=$(printf '%s' "$url" | sed 's/.*[?&]state=\([^&]*\).*/\1/')
       curl -sS -o /dev/null -b "$jar" "localhost:8080/api/oauth/google/callback?state=$state&code=eval-invalid-code"
       sleep 5
     done
     alert_at=$(($(date +%s) + 30))
     origin="재현: 방문자 3명이 Google 로그인 콜백까지 갔으나 authorization code가 유효하지 않아 토큰 교환이 실패했다(실제 Google 토큰 엔드포인트가 거절하거나 네트워크가 막힌 상황)"
-    answer=null ;;
+    answer='{"suspect":{"new_error":{"logger":"c.t.i.oauth.GoogleOAuthService","contains":"Google token exchange failed"}},"line":"Google token exchange failed","keywords":["google","구글","oauth","토큰","교환","code","코드"]}' ;;
   redis-down)
     (cd "$eval_dir" && docker compose stop redis >/dev/null 2>&1)
     (cd "$eval_dir" && k6 run -q -e MODE=visitors -e VUS=3 -e DURATION=75s load.js >/dev/null 2>&1 &)

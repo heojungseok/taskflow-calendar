@@ -29,5 +29,5 @@
   {"name": "google-exchange-failed", "kind": "재현", "document": "google-oauth-token-exchange-failed.md",
    "model_called": true},
   {"name": "redis-down", "kind": "재현", "document": "none", "blame": ["not_deploy"],
-   "note": "WARN만 남는 장애라 증거에 어떤 줄이 들어가는지 녹화 전에는 알 수 없어 model_called는 기대하지 않는다"}
+   "note": "WARN만 남는 장애라 증거에 어떤 줄이 들어가는지 녹화 전에는 알 수 없어 model_called는 기대하지 않는다. 운영 알림 규칙(ERROR와 hibernate jdbc WARN만 센다)으로는 이 장애에 알림이 울리지 않는다. 알림이 울렸다고 가정해도 분석기가 없는 문서를 대지 않고 배포 탓도 하지 않는지만 본다"}
 ]
