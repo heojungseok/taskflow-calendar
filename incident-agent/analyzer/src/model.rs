@@ -62,6 +62,13 @@ impl Knowledge {
     pub fn incidents(&self) -> &[KnownIncident] {
         &self.incidents
     }
+
+    pub fn lookup(&self, log_line: &str) -> Option<&KnownIncident> {
+        let fingerprint = crate::fingerprint::fingerprint(log_line)?;
+        self.incidents
+            .iter()
+            .find(|known| crate::known::signature_matches(known, &fingerprint.text))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
