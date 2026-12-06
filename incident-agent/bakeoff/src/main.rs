@@ -1,5 +1,6 @@
 mod cases;
 mod report;
+mod retrieval_score;
 mod run;
 mod scenarios;
 mod score;
