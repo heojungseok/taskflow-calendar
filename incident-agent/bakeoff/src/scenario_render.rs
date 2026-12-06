@@ -6,14 +6,6 @@ use crate::scenario_report::{Row, Status};
 
 const QUOTE_CHARS: usize = 60;
 
-fn kind_label(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Repro => "재현",
-        Kind::Synthetic => "합성",
-        Kind::Operation => "운영",
-    }
-}
-
 pub(crate) fn render(rows: &[Row]) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "# 분석기 시나리오 결과\n");
@@ -40,7 +32,7 @@ fn summary(out: &mut String, rows: &[Row]) {
         let _ = writeln!(
             out,
             "| {} | {} | {} | {} | {} | {} | {} | {} |",
-            kind_label(kind),
+            kind.label(),
             selected.len(),
             with_status(Status::Passed),
             counted.right,
@@ -106,7 +98,7 @@ fn row_line(row: &Row) -> String {
     format!(
         "| {} | {} | {} → {} | {} | {} | {} |",
         row.expect.name,
-        kind_label(row.expect.kind),
+        row.expect.kind.label(),
         row.expect.document,
         row.actual.document,
         row.status().label(),

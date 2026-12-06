@@ -10,6 +10,16 @@ pub(crate) enum Kind {
     Operation,
 }
 
+impl Kind {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Repro => "재현",
+            Self::Synthetic => "합성",
+            Self::Operation => "운영",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum BlameKind {

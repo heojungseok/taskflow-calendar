@@ -112,9 +112,8 @@ fn retrieval_report(url: &str, model: &str, prefixed: bool) -> ExitCode {
 }
 
 fn scenario_report_command() -> ExitCode {
-    let result = scenario_set::load_scenarios().and_then(|scenarios| {
-        let expectations = scenario_set::load_expectations()?;
-        let knowledge = retrieval::repository_knowledge()?;
+    let result = retrieval::repository_knowledge().and_then(|knowledge| {
+        let (scenarios, expectations) = scenario_set::load(&knowledge)?;
         scenario_report::evaluate(&scenarios, &expectations, &knowledge)
     });
     match result {
