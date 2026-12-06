@@ -42,7 +42,7 @@ mod tests {
     }
 
     #[test]
-    fn needs_only_the_four_read_paths_and_no_secrets() {
+    fn builds_the_sources_from_the_four_read_paths() {
         let knowledge = tempfile::tempdir().unwrap();
         let vars = [
             ("AGENT_DB_PATH", "/data/agent.sqlite3".to_owned()),
@@ -66,6 +66,29 @@ mod tests {
             Some("/deploy-state/journal.tsv")
         );
         assert!(sources.knowledge.incidents().is_empty());
+    }
+
+    #[test]
+    fn reads_exactly_four_environment_keys_and_never_a_secret() {
+        let asked = std::cell::RefCell::new(Vec::<String>::new());
+        let record = |key: &str| {
+            asked.borrow_mut().push(key.to_owned());
+            Some("/x".to_owned())
+        };
+
+        sources(record).unwrap();
+
+        let mut keys = asked.into_inner();
+        keys.sort();
+        assert_eq!(
+            keys,
+            [
+                "AGENT_DB_PATH",
+                "AGENT_DEPLOY_JOURNAL",
+                "AGENT_DRAFTS_DIR",
+                "AGENT_KNOWLEDGE_DIR"
+            ]
+        );
     }
 
     #[test]

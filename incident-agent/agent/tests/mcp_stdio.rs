@@ -89,32 +89,18 @@ fn reply(messages: &[Value], id: u64) -> &Value {
         .unwrap_or_else(|| panic!("no reply for {id}: {messages:?}"))
 }
 
-#[test]
-fn the_mcp_subcommand_serves_four_read_only_tools_without_any_secret_in_its_environment() {
-    let dir = prepared();
-    let before = snapshot(&dir);
-    let (messages, exited_cleanly) = exchange(
-        &dir,
-        &[
-            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
-                "protocolVersion":"2025-11-25","capabilities":{},
-                "clientInfo":{"name":"test","version":"1"}}}),
-            json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
-            json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
-            call(3, "recent_issues", json!({})),
-            call(4, "recent_issues", json!({"limit": 0})),
-            call(5, "issue_bundle", json!({"id": 999})),
-            call(6, "no_such_tool", json!({})),
-        ],
-    );
+fn handshake() -> Vec<Value> {
+    vec![
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "protocolVersion":"2025-11-25","capabilities":{},
+            "clientInfo":{"name":"test","version":"1"}}}),
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+    ]
+}
 
-    assert!(exited_cleanly);
-    assert!(before == snapshot(&dir), "the mcp process changed files");
-    assert!(reply(&messages, 1)["result"]["capabilities"]["tools"].is_object());
-    let tools = reply(&messages, 2)["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .clone();
+fn assert_four_read_only_tools(list: &Value) {
+    let tools = list["result"]["tools"].as_array().unwrap();
     let mut names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     names.sort_unstable();
     assert_eq!(
@@ -131,25 +117,53 @@ fn the_mcp_subcommand_serves_four_read_only_tools_without_any_secret_in_its_envi
             .iter()
             .all(|t| t["annotations"]["readOnlyHint"] == true)
     );
-    let ok = &reply(&messages, 3)["result"];
-    assert_eq!(ok["isError"], false);
-    let text = ok["content"][0]["text"].as_str().unwrap();
-    assert!(text.contains("최근 사건 1건"), "{text}");
-    assert!(text.contains("검색 null 처리 누락"), "{text}");
+}
+
+fn text_of(messages: &[Value], id: u64) -> (bool, String) {
+    let result = &reply(messages, id)["result"];
+    let text = result["content"][0]["text"].as_str().unwrap().to_owned();
+    (result["isError"] == true, text)
+}
+
+#[test]
+fn the_mcp_subcommand_serves_four_read_only_tools_without_any_secret_in_its_environment() {
+    let dir = prepared();
+    let before = snapshot(&dir);
+    let mut requests = handshake();
+    requests.extend([
+        call(3, "recent_issues", json!({})),
+        call(4, "recent_issues", json!({"limit": 0})),
+        call(5, "issue_bundle", json!({"id": 999})),
+        call(6, "no_such_tool", json!({})),
+        call(7, "issue_bundle", json!({"id": 1})),
+        call(
+            8,
+            "search_knowledge",
+            json!({"log_line": "ERROR c.t.Other : nothing"}),
+        ),
+        call(9, "deploy_journal_tail", json!({})),
+    ]);
+
+    let (messages, exited_cleanly) = exchange(&dir, &requests);
+
+    assert!(exited_cleanly);
+    assert!(before == snapshot(&dir), "the mcp process changed files");
+    assert!(reply(&messages, 1)["result"]["capabilities"]["tools"].is_object());
+    assert_four_read_only_tools(reply(&messages, 2));
+    let (error, text) = text_of(&messages, 3);
+    assert!(!error && text.contains("최근 사건 1건") && text.contains("검색 null 처리 누락"));
     for (id, expected) in [(4, "1~20"), (5, "사건 #999")] {
-        let result = &reply(&messages, id)["result"];
-        assert_eq!(result["isError"], true, "{id}");
-        assert!(
-            result["content"][0]["text"]
-                .as_str()
-                .unwrap()
-                .contains(expected),
-            "{id}"
-        );
+        let (error, text) = text_of(&messages, id);
+        assert!(error && text.contains(expected), "{id}: {text}");
     }
     let unknown = reply(&messages, 6);
-    assert!(
-        unknown.get("error").is_some() || unknown["result"]["isError"] == true,
-        "{unknown}"
-    );
+    assert!(unknown.get("error").is_some() || unknown["result"]["isError"] == true);
+    for (id, expected) in [
+        (7, "사건 #1"),
+        (8, "일치하는 지식 문서가 없다"),
+        (9, "배포 기록 마지막 0줄"),
+    ] {
+        let (error, text) = text_of(&messages, id);
+        assert!(!error && text.contains(expected), "{id}: {text}");
+    }
 }

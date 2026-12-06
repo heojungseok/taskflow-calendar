@@ -80,10 +80,12 @@ impl IncidentReader {
     }
 
     pub fn recent(&self, limit: usize) -> Result<Vec<IncidentSummary>, IncidentError> {
+        let _snapshot = self.conn.unchecked_transaction().map_err(Fail::from)?;
         Ok(self.recent_rows(limit)?)
     }
 
     pub fn bundle(&self, id: u64) -> Result<Option<IncidentBundle>, IncidentError> {
+        let _snapshot = self.conn.unchecked_transaction().map_err(Fail::from)?;
         Ok(self.bundle_row(id)?)
     }
 
@@ -128,37 +130,7 @@ impl IncidentReader {
                  deploy_sha, deploy_previous_sha, deploy_scope, deploy_at, restart_executed_at, \
                  verdict, actual_cause FROM incidents WHERE id = ?1",
                 [key],
-                |row| {
-                    let deploy = row
-                        .get::<_, Option<String>>(6)?
-                        .map(|sha| -> rusqlite::Result<DeployInfo> {
-                            Ok(DeployInfo {
-                                sha,
-                                previous_sha: row.get(7)?,
-                                scope: row.get(8)?,
-                                at: col_opt(row, 9)?,
-                            })
-                        })
-                        .transpose()?;
-                    Ok(IncidentBundle {
-                        id,
-                        opened_at: col(row, 0)?,
-                        grounded: row.get::<_, i64>(1)? != 0,
-                        cause: row.get(2)?,
-                        evidence: row.get(3)?,
-                        note: row.get(4)?,
-                        summary: row.get(5)?,
-                        deploy,
-                        restart_executed_at: col_opt(row, 10)?,
-                        verdict: row.get(11)?,
-                        actual_cause: row.get(12)?,
-                        nature: None,
-                        degraded: false,
-                        blame: None,
-                        alerts: Vec::new(),
-                        proposals: Vec::new(),
-                    })
-                },
+                |row| bundle_from_row(id, row),
             )
             .optional()?;
         let Some(mut bundle) = found else {
@@ -249,4 +221,36 @@ impl IncidentReader {
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
+}
+
+fn bundle_from_row(id: u64, row: &rusqlite::Row<'_>) -> rusqlite::Result<IncidentBundle> {
+    let deploy = row
+        .get::<_, Option<String>>(6)?
+        .map(|sha| -> rusqlite::Result<DeployInfo> {
+            Ok(DeployInfo {
+                sha,
+                previous_sha: row.get(7)?,
+                scope: row.get(8)?,
+                at: col_opt(row, 9)?,
+            })
+        })
+        .transpose()?;
+    Ok(IncidentBundle {
+        id,
+        opened_at: col(row, 0)?,
+        grounded: row.get::<_, i64>(1)? != 0,
+        cause: row.get(2)?,
+        evidence: row.get(3)?,
+        note: row.get(4)?,
+        summary: row.get(5)?,
+        deploy,
+        restart_executed_at: col_opt(row, 10)?,
+        verdict: row.get(11)?,
+        actual_cause: row.get(12)?,
+        nature: None,
+        degraded: false,
+        blame: None,
+        alerts: Vec::new(),
+        proposals: Vec::new(),
+    })
 }

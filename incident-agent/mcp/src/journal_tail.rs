@@ -26,7 +26,7 @@ pub(crate) fn deploy_journal_tail(sources: &Sources, rows: Option<u32>) -> Resul
 
 fn render(line: &str) -> String {
     let fields: Vec<&str> = line.split('\t').collect();
-    let [time, sha, status, scope, ..] = fields[..] else {
+    let [time, sha, status, scope, _, _] = fields[..] else {
         return MASKED_ROW.to_owned();
     };
     let sha: String = sha.chars().take(SHA_CHARS).collect();
@@ -79,6 +79,26 @@ mod tests {
             "2025-11-26T03:00:00Z · aaaaaaaaaaaa · success · backend"
         );
         assert!(!text.contains("secret-hash"), "{text}");
+    }
+
+    #[test]
+    fn rows_must_have_exactly_the_six_columns_the_controller_writes() {
+        let sources = journal(
+            "tail-columns",
+            &format!(
+                "2025-11-26T01:00:00Z\t{A}\tsuccess\tfull\t1\n\
+                 2025-11-26T02:00:00Z\t{A}\tsuccess\tfull\t1\th\textra\n\
+                 2025-11-26T03:00:00Z\t{A}\tsuccess\tfull\t1\th\n"
+            ),
+        );
+
+        let text = deploy_journal_tail(&sources, None).unwrap();
+
+        assert_eq!(text.matches("(형식이 다른 줄)").count(), 2, "{text}");
+        assert!(
+            text.contains("2025-11-26T03:00:00Z · aaaaaaaaaaaa · success · full"),
+            "{text}"
+        );
     }
 
     #[test]

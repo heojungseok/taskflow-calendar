@@ -67,7 +67,7 @@ impl Knowledge {
         let fingerprint = crate::fingerprint::fingerprint(log_line)?;
         self.incidents
             .iter()
-            .find(|known| fingerprint.text.starts_with(known.signature()))
+            .find(|known| crate::known::signature_matches(known, &fingerprint.text))
     }
 }
 
