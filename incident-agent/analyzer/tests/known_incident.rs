@@ -178,3 +178,22 @@ fn known_match_carries_the_documents_action_and_origin() {
     assert_eq!(known.action, "잠금을 쥔 트랜잭션을 끝낸다.");
     assert_eq!(known.origin, KnowledgeOrigin::Operation);
 }
+
+#[test]
+fn lookup_finds_the_document_for_one_error_line_and_nothing_for_other_lines() {
+    let documented = knowledge("불가");
+
+    let hit = documented.lookup(
+        "ERROR o.h.e.j.s.SqlExceptionHelper : HikariPool-1 - Connection is not available, request timed out after 30000ms",
+    );
+
+    assert_eq!(hit.map(analyzer::KnownIncident::source), Some("db-pool.md"));
+    for line in [
+        "ERROR c.t.TaskService : NullPointerException",
+        "WARN  o.h.e.j.s.SqlExceptionHelper : HikariPool-1 - Connection is not available",
+        "아무 문장",
+        "",
+    ] {
+        assert!(documented.lookup(line).is_none(), "{line}");
+    }
+}
