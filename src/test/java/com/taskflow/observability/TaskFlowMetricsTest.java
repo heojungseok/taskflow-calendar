@@ -12,6 +12,72 @@ import org.junit.jupiter.api.Test;
 
 class TaskFlowMetricsTest {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {"weekly_summary", "recommendation", "search_intent", "embedding"})
+    @org.junit.jupiter.api.DisplayName("LLM 호출 카운터는 첫 호출 전에 0으로 등록돼 첫 호출도 rate에 잡힌다")
+    void registersLlmCallCountersAtZero(String feature) {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        new TaskFlowMetrics(registry);
+
+        assertThat(registry.get("taskflow_llm_calls_total")
+                        .tags("feature", feature, "provider", "ollama", "outcome", "success", "error_code", "none")
+                        .counter()
+                        .count())
+                .isZero();
+        for (String code : new String[] {
+            "LLM_TIMEOUT",
+            "LLM_UPSTREAM_TEMPORARY_FAILURE",
+            "LLM_CONFIG_INVALID",
+            "LLM_INVALID_RESPONSE",
+            "UNCLASSIFIED"
+        }) {
+            assertThat(registry.get("taskflow_llm_calls_total")
+                            .tags("feature", feature, "provider", "ollama", "outcome", "failure", "error_code", code)
+                            .counter()
+                            .count())
+                    .isZero();
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"LLM_BUSY", "LLM_USER_LIMIT"})
+    @org.junit.jupiter.api.DisplayName("한도 거절 카운터도 0으로 미리 등록한다")
+    void registersLimitedCountersAtZero(String code) {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        new TaskFlowMetrics(registry);
+
+        assertThat(registry.get("taskflow_llm_calls_total")
+                        .tags(
+                                "feature",
+                                "recommendation",
+                                "provider",
+                                "ollama",
+                                "outcome",
+                                "limited",
+                                "error_code",
+                                code)
+                        .counter()
+                        .count())
+                .isZero();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"busy", "user_busy", "user_limit", "not_permitted"})
+    @org.junit.jupiter.api.DisplayName("게이트 거절 카운터는 사유별로 0으로 미리 등록한다")
+    void registersGateLimitedCountersAtZero(String reason) {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        new TaskFlowMetrics(registry);
+
+        for (String feature : new String[] {"weekly_summary", "recommendation", "search_intent"}) {
+            assertThat(registry.get("taskflow_llm_limited_total")
+                            .tags("reason", reason, "feature", feature)
+                            .counter()
+                            .count())
+                    .isZero();
+        }
+    }
+
     @Test
     void observesEachLlmCallExactlyOnce() {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
@@ -127,7 +193,7 @@ class TaskFlowMetricsTest {
                 .isInstanceOf(TaskSearchGenerationException.class);
 
         assertThat(registry.get("taskflow_llm_calls_total")
-                        .tags("outcome", "limited", "error_code", code)
+                        .tags("feature", "weekly_summary", "outcome", "limited", "error_code", code)
                         .counter()
                         .count())
                 .isEqualTo(1.0);

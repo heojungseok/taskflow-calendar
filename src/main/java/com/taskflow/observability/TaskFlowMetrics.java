@@ -5,6 +5,7 @@ import com.taskflow.common.exception.BusinessException;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
@@ -12,6 +13,20 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class TaskFlowMetrics {
+
+    private static final String LLM_PROVIDER = "ollama";
+    private static final List<String> LLM_FEATURES =
+            List.of("weekly_summary", "recommendation", "search_intent", "embedding");
+    private static final List<String> LLM_GATE_FEATURES = List.of("weekly_summary", "recommendation", "search_intent");
+    private static final List<String> LLM_GATE_REASONS = List.of("busy", "user_busy", "user_limit", "not_permitted");
+    private static final List<String> LLM_FAILURE_CODES = List.of(
+            ErrorCode.LLM_TIMEOUT.getCode(),
+            ErrorCode.LLM_UPSTREAM_TEMPORARY_FAILURE.getCode(),
+            ErrorCode.LLM_CONFIG_INVALID.getCode(),
+            ErrorCode.LLM_INVALID_RESPONSE.getCode(),
+            "UNCLASSIFIED");
+    private static final List<String> LLM_LIMITED_CODES =
+            List.of(ErrorCode.LLM_BUSY.getCode(), ErrorCode.LLM_USER_LIMIT.getCode());
 
     private final MeterRegistry registry;
     private final Counter demoSessionsStarted;
@@ -35,6 +50,7 @@ public class TaskFlowMetrics {
         this.demoUsersExpired = registry.counter("demo_users_expired_total");
         this.demoCleanupFailures = registry.counter("demo_cleanup_failures_total");
         this.demoTasksCreated = registry.counter("demo_task_creations_total");
+        registerLlmCountersAtZero();
         Gauge.builder("demo_oldest_expired_age_seconds", oldestExpiredAgeSeconds, AtomicLong::get)
                 .register(registry);
         Gauge.builder(
@@ -52,6 +68,31 @@ public class TaskFlowMetrics {
                         demoSessionsActive,
                         value -> value.get() < 0 ? Double.NaN : value.get())
                 .register(registry);
+    }
+
+    private void registerLlmCountersAtZero() {
+        for (String feature : LLM_FEATURES) {
+            llmCallCounter(feature, LLM_PROVIDER, "success", "none");
+            LLM_FAILURE_CODES.forEach(code -> llmCallCounter(feature, LLM_PROVIDER, "failure", code));
+            LLM_LIMITED_CODES.forEach(code -> llmCallCounter(feature, LLM_PROVIDER, "limited", code));
+        }
+        for (String feature : LLM_GATE_FEATURES) {
+            LLM_GATE_REASONS.forEach(
+                    reason -> registry.counter("taskflow_llm_limited_total", "reason", reason, "feature", feature));
+        }
+    }
+
+    private Counter llmCallCounter(String feature, String provider, String outcome, String errorCode) {
+        return registry.counter(
+                "taskflow_llm_calls_total",
+                "feature",
+                feature,
+                "provider",
+                provider,
+                "outcome",
+                outcome,
+                "error_code",
+                errorCode);
     }
 
     public void demoSessionStarted() {
@@ -123,17 +164,7 @@ public class TaskFlowMetrics {
             errorCode = "UNCLASSIFIED";
             throw e;
         } finally {
-            registry.counter(
-                            "taskflow_llm_calls_total",
-                            "feature",
-                            feature,
-                            "provider",
-                            provider,
-                            "outcome",
-                            outcome,
-                            "error_code",
-                            errorCode)
-                    .increment();
+            llmCallCounter(feature, provider, outcome, errorCode).increment();
             if (!limited) {
                 registry.timer("taskflow_llm_calls", "feature", feature, "provider", provider)
                         .record(System.nanoTime() - startedAt, TimeUnit.NANOSECONDS);
