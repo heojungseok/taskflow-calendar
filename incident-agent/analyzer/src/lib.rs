@@ -17,6 +17,7 @@ mod nature;
 mod new_error;
 mod ports;
 mod prompt;
+mod retrieve;
 mod stack;
 mod triage;
 mod warn_suspects;
@@ -30,4 +31,5 @@ pub use model::{
     Nature, Report, Requests, SeenPattern, Service, SkipReason, Suspect, Trail, Window,
 };
 pub use ports::{Clock, Embedder, EvidenceError, EvidenceSource, Model, ModelError};
+pub use retrieve::{KnowledgeIndex, Nearest, Retrieval};
 pub use triage::triage;
