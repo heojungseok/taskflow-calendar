@@ -3,10 +3,16 @@ set -eu
 
 eval_dir=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$eval_dir/../.." && pwd)
-cases_dir="$repo/incident-agent/bakeoff/cases"
-case_name=${1:?usage: reproduce.sh <demo-traffic-spike|db-lock-pool-exhausted|db-down|backend-down|deploy-sort-npe>}
+cases_dir=${CASES_DIR:-$repo/incident-agent/bakeoff/cases}
+case_name=${1:?usage: reproduce.sh <demo-traffic-spike|db-lock-pool-exhausted|db-down|backend-down|deploy-sort-npe|embedding-schema-missing|google-exchange-failed|redis-down>}
 work=${WORK_DIR:-$(mktemp -d)}
-warm_secs=${WARM_SECS:-1080}
+case "$case_name" in
+  embedding-schema-missing) default_warm=120 ;;
+  google-exchange-failed) default_warm=300 ;;
+  *) default_warm=1080 ;;
+esac
+warm_secs=${WARM_SECS:-$default_warm}
+renamed=
 
 log() { echo "$(date -u +%H:%M:%SZ) $case_name: $*" >&2; }
 wait_until() { while [ "$(date +%s)" -lt "$1" ]; do sleep 5; done; }
@@ -26,6 +32,8 @@ cleanup() {
   pkill -f "k6 run -q" || true
   stop_backend
   docker start taskflow-postgres >/dev/null
+  [ -z "$renamed" ] || docker exec taskflow-postgres psql -U taskflow -d taskflow \
+    -c "ALTER TABLE IF EXISTS task_search_embeddings_eval_hold RENAME TO task_search_embeddings" >/dev/null
   [ ! -d "$work/bug" ] || { git -C "$repo" worktree remove --force "$work/bug"; git -C "$repo" branch -D eval/sort-tasks-by-due >/dev/null; }
   (cd "$eval_dir" && docker compose down >/dev/null 2>&1)
 }
@@ -90,6 +98,35 @@ case "$case_name" in
     alert_at=$(($(date +%s) + 60))
     origin="재현: '작업 목록을 마감일 순으로 정렬한다' 커밋을 배포했다. 마감일이 없는 작업에서 Comparator가 NPE를 던져 목록 API가 500을 낸다"
     answer=$(printf '{"suspect":{"commit":"%s"},"line":"NullPointerException","keywords":["커밋","배포","정렬","sort","마감","duedate","null","npe"]}' "$sha") ;;
+  embedding-schema-missing)
+    stop_backend
+    renamed=1
+    docker exec taskflow-postgres psql -U taskflow -d taskflow \
+      -c "ALTER TABLE task_search_embeddings RENAME TO task_search_embeddings_eval_hold" >/dev/null
+    export SEARCH_SCHEMA_MANAGEMENT_ENABLED=false
+    start_backend "$repo" "$work/restart.log"
+    log_files="$main_log $work/restart.log"
+    alert_at=$(($(date +%s) + 60))
+    origin="재현: 검색 임베딩 테이블이 없는 DB에 backend를 스키마 관리를 끄고 기동했다(배포 마이그레이션 전 상황). 기동 직후 ERROR 한 줄만 남고 다른 기능은 정상이다"
+    answer=null ;;
+  google-exchange-failed)
+    for attempt in 1 2 3; do
+      jar="$work/oauth-$attempt.jar"
+      url=$(curl -fsS -c "$jar" localhost:8080/api/oauth/google/authorize | jq -r .data.authorizeUrl)
+      state=$(printf '%s' "$url" | sed 's/.*[?&]state=\([^&]*\).*/\1/')
+      curl -sS -o /dev/null -b "$jar" "localhost:8080/api/oauth/google/callback?state=$state&code=eval-invalid-code"
+      sleep 5
+    done
+    alert_at=$(($(date +%s) + 30))
+    origin="재현: 방문자 3명이 Google 로그인 콜백까지 갔으나 authorization code가 유효하지 않아 토큰 교환이 실패했다(실제 Google 토큰 엔드포인트가 거절하거나 네트워크가 막힌 상황)"
+    answer=null ;;
+  redis-down)
+    (cd "$eval_dir" && docker compose stop redis >/dev/null 2>&1)
+    (cd "$eval_dir" && k6 run -q -e MODE=visitors -e VUS=3 -e DURATION=75s load.js >/dev/null 2>&1 &)
+    (sleep 75 && cd "$eval_dir" && docker compose start redis >/dev/null 2>&1) &
+    alert_at=$((t0 + 75))
+    origin="재현: Redis 컨테이너가 75초 내려갔다. 새 방문자의 데모 진입마다 IP 제한 저장소 접근이 실패하지만 요청은 통과시킨다(fail-open)"
+    answer=null ;;
   *) echo "unknown case: $case_name" >&2; exit 2 ;;
 esac
 
