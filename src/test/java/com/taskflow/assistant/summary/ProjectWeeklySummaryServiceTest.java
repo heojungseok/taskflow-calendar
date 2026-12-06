@@ -393,6 +393,47 @@ class ProjectWeeklySummaryServiceTest {
                         any());
     }
 
+    private void stubDemoUserWithOneTask() {
+        Task task = task("데모 일정", TaskStatus.REQUESTED, LocalDateTime.now().plusDays(1), false, null);
+        when(userRepository.findById(1L))
+                .thenReturn(Optional.of(com.taskflow.identity.user.User.createDemoUser(
+                        "demo-1", java.time.Instant.parse("2026-12-07T00:00:00Z"))));
+        when(projectRepository.findByIdAndOwnerUserId(1L, 1L)).thenReturn(Optional.of(project));
+        when(taskRepository.findAllByProjectIdAndDeletedFalse(1L)).thenReturn(List.of(task));
+        when(taskSyncStateResolver.resolve(task)).thenReturn(snapshot(task, TaskSyncState.SYNC_DISABLED));
+    }
+
+    @Test
+    @DisplayName("generateWeeklySummary_DEMO사용자도_실제LLM으로생성하고_캐시에저장하지않는다")
+    void generateWeeklySummary_demoUser_callsLlmWithoutCaching() {
+        stubDemoUserWithOneTask();
+        when(weeklySummaryGenerator.generate(any(), any(), anyInt(), any(), anyInt(), any(), any()))
+                .thenReturn(WeeklySummarySectionsResult.of(
+                        null, WeeklySummaryResult.of("라이브 요약", List.of(), List.of(), List.of(), "gemma4:e2b")));
+
+        WeeklySummaryResponse response = service.generateWeeklySummary(1L);
+
+        assertEquals(WeeklySummaryCacheStatus.LIVE, response.getCacheStatus());
+        assertEquals("라이브 요약", response.getUnsynced().getSummary());
+        verify(weeklySummaryCacheService, never()).save(any(), any(), any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(
+            value = com.taskflow.common.ErrorCode.class,
+            names = {"LLM_BUSY", "LLM_USER_LIMIT", "LLM_TIMEOUT", "LLM_INVALID_RESPONSE"})
+    @DisplayName("generateWeeklySummary_DEMO사용자가_한도초과나생성실패면_규칙요약으로대체한다")
+    void generateWeeklySummary_demoUserOverLimit_returnsLocalSummary(com.taskflow.common.ErrorCode code) {
+        stubDemoUserWithOneTask();
+        when(weeklySummaryGenerator.generate(any(), any(), anyInt(), any(), anyInt(), any(), any()))
+                .thenThrow(new WeeklySummaryGenerationException(com.taskflow.common.ErrorCode.LLM_BUSY, "busy", true));
+
+        WeeklySummaryResponse response = service.generateWeeklySummary(1L);
+
+        assertEquals(WeeklySummaryCacheStatus.DEMO_LOCAL, response.getCacheStatus());
+        verify(weeklySummaryCacheService, never()).save(any(), any(), any());
+    }
+
     @Test
     @DisplayName("generateWeeklySummary_LLM일시실패시_최신캐시로fallback")
     void generateWeeklySummary_temporaryLlmFailure_returnsStaleFallback() {

@@ -4,7 +4,7 @@
 
 **[taskflow.heojungseok.com](https://taskflow.heojungseok.com)** · [Privacy Policy](https://taskflow.heojungseok.com/privacy) · [Terms](https://taskflow.heojungseok.com/terms)
 
-Google 계정으로 로그인하면 Task가 Google Calendar 일정으로 생성·수정·삭제까지 따라갑니다. 계정 없이 둘러보려면 데모 로그인을 쓸 수 있습니다. 데모 데이터는 방문자별로 격리되고 24시간 뒤 삭제되며, 실제 Google Calendar와 LLM은 호출하지 않습니다.
+Google 계정으로 로그인하면 Task가 Google Calendar 일정으로 생성·수정·삭제까지 따라갑니다. 계정 없이 둘러보려면 데모 로그인을 쓸 수 있습니다. 데모 데이터는 방문자별로 격리되고 24시간 뒤 삭제되며, 실제 Google Calendar는 호출하지 않습니다. AI 기능은 사용 한도 안에서만 실행하고, 한도를 넘으면 규칙 기반 응답으로 대체합니다.
 
 <img src="docs/images/task-list.png" width="900"
 alt="TaskFlow Task 목록과 같은 시각 Google Calendar에 반영된 일정"/>

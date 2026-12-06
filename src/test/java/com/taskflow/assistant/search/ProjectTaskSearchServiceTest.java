@@ -153,6 +153,27 @@ class ProjectTaskSearchServiceTest {
     }
 
     @Test
+    @DisplayName("search_DEMO사용자도_의도해석에LLM을쓰고_한도초과면_질의글자로검색하며_임베딩은쓰지않는다")
+    void search_demoUserParsesIntentButSkipsEmbedding() {
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken(
+                        1L, null, SecurityContextHelper.authoritiesOf(Provider.DEMO)));
+        Project alpha = project(1L, "Alpha");
+        Task deploy = task(10L, alpha, "배포 체크리스트 준비", "운영 배포 준비 문서 정리", LocalDateTime.now());
+        when(taskSearchIntentParser.parse("배포 체크리스트"))
+                .thenThrow(new TaskSearchGenerationException(ErrorCode.LLM_BUSY, "LLM concurrency limit reached"));
+        when(taskRepository.findAllByDeletedFalseAndProject_OwnerUserId(1L)).thenReturn(List.of(deploy));
+        when(taskSyncStateResolver.resolve(deploy)).thenReturn(snapshot(deploy, TaskSyncState.SYNCED));
+
+        ProjectTaskSearchResponse response = service.search("배포 체크리스트");
+
+        assertEquals(
+                List.of("배포 체크리스트 준비"),
+                response.getTaskResults().stream().map(r -> r.getTitle()).toList());
+        verify(taskSearchEmbeddingService, never()).embedQuery(any());
+    }
+
+    @Test
     @DisplayName("search_주제앵커가명확하면_confidence가낮아도검색을진행한다")
     void search_returnsResultsWhenTopicAnchorExistsEvenIfConfidenceIsLow() {
         Project work = project(3L, "Work");

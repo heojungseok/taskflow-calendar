@@ -21,6 +21,7 @@ class LlmClientTest {
         LlmUserQuota quota = org.mockito.Mockito.mock(LlmUserQuota.class);
         org.mockito.BDDMockito.given(quota.tryConsume(
                         org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.any(LlmTier.class),
                         org.mockito.ArgumentMatchers.anyInt(),
                         org.mockito.ArgumentMatchers.any()))
                 .willReturn(false);

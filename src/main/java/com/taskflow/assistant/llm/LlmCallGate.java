@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class LlmCallGate {
 
+    private static final int FORBIDDEN = 403;
     private static final int TOO_MANY_REQUESTS = 429;
 
     private final LlmUserQuota quota;
@@ -37,10 +38,11 @@ public class LlmCallGate {
     public <T> T call(LlmFeature feature, Supplier<T> call) {
         AtomicBoolean entered = new AtomicBoolean();
         Long userId = currentUserId();
+        LlmTier tier = tierOf(feature, userId);
         try {
-            return limiter.run(feature, userId, () -> {
+            return limiter.run(feature, userId, tier, () -> {
                 entered.set(true);
-                consumeUserQuota(feature, userId);
+                consumeUserQuota(feature, userId, tier);
                 return call.get();
             });
         } catch (LlmCallException e) {
@@ -52,11 +54,22 @@ public class LlmCallGate {
         }
     }
 
-    private void consumeUserQuota(LlmFeature feature, Long userId) {
+    private LlmTier tierOf(LlmFeature feature, Long userId) {
+        if (userId == null || SecurityContextHelper.isCurrentUserLiveAi()) {
+            return LlmTier.GOOGLE;
+        }
+        if (SecurityContextHelper.isCurrentUserDemoAi()) {
+            return LlmTier.DEMO;
+        }
+        metrics.llmLimited("not_permitted", featureTag(feature));
+        throw new LlmCallException(ErrorCode.LLM_NOT_PERMITTED, "LLM authority missing", FORBIDDEN, 0);
+    }
+
+    private void consumeUserQuota(LlmFeature feature, Long userId, LlmTier tier) {
         if (userId == null) {
             return;
         }
-        if (!quota.tryConsume(userId, properties.costOf(feature), clock.instant())) {
+        if (!quota.tryConsume(userId, tier, properties.costOf(feature), clock.instant())) {
             metrics.llmLimited("user_limit", featureTag(feature));
             throw new LlmCallException(ErrorCode.LLM_USER_LIMIT, "LLM user quota exhausted", TOO_MANY_REQUESTS, 0);
         }

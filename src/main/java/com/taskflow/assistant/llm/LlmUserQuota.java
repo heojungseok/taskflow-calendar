@@ -48,16 +48,16 @@ public class LlmUserQuota {
         this.properties = properties;
     }
 
-    public boolean tryConsume(long userId, int cost, Instant now) {
+    public boolean tryConsume(long userId, LlmTier tier, int cost, Instant now) {
         try {
             Long granted = redis.execute(
                     CONSUME,
                     List.of(KEY_PREFIX + userId),
-                    String.valueOf(properties.userBucketCapacity()),
-                    String.valueOf(properties.userRefillPerMinute()),
+                    String.valueOf(properties.bucketCapacityOf(tier)),
+                    String.valueOf(properties.refillPerMinuteOf(tier)),
                     String.valueOf(cost),
                     String.valueOf(now.toEpochMilli()),
-                    String.valueOf(fullRefillMillis()));
+                    String.valueOf(fullRefillMillis(tier)));
             return granted != null && granted == 1L;
         } catch (DataAccessException e) {
             metrics.rateLimiterUnavailable("llm_user_quota");
@@ -68,8 +68,8 @@ public class LlmUserQuota {
         }
     }
 
-    private long fullRefillMillis() {
-        double minutes = properties.userBucketCapacity() / properties.userRefillPerMinute();
+    private long fullRefillMillis(LlmTier tier) {
+        double minutes = properties.bucketCapacityOf(tier) / properties.refillPerMinuteOf(tier);
         return (long) Math.ceil(minutes * MILLIS_PER_MINUTE);
     }
 }

@@ -19,12 +19,14 @@ import com.taskflow.assistant.search.SearchProperties;
 import com.taskflow.assistant.search.SemanticSearchStatus;
 import com.taskflow.assistant.search.TaskSearchEmbeddingService;
 import com.taskflow.assistant.search.TaskSearchEmbeddingStore;
+import com.taskflow.assistant.search.exception.TaskSearchGenerationException;
 import com.taskflow.assistant.search.generator.TaskSearchIntentParser;
 import com.taskflow.assistant.summary.ProjectWeeklySummaryService;
 import com.taskflow.assistant.summary.cache.WeeklySummaryCacheService;
 import com.taskflow.assistant.summary.dto.WeeklySummaryCacheStatus;
 import com.taskflow.assistant.summary.generator.WeeklySummaryGenerator;
 import com.taskflow.calendarsync.outbox.TaskSyncStateResolver;
+import com.taskflow.common.ErrorCode;
 import com.taskflow.common.TimeZones;
 import com.taskflow.identity.security.SecurityContextHelper;
 import com.taskflow.identity.user.Provider;
@@ -70,7 +72,7 @@ class DemoAiIsolationTest {
     }
 
     @Test
-    void summarySkipsGeneratorAndCache() {
+    void summarySkipsGeneratorAndCacheWhenNoTasks() {
         ProjectRepository projects = mock(ProjectRepository.class);
         TaskRepository tasks = mock(TaskRepository.class);
         WeeklySummaryGenerator generator = mock(WeeklySummaryGenerator.class);
@@ -129,7 +131,7 @@ class DemoAiIsolationTest {
     }
 
     @Test
-    void searchSkipsIntentAndEmbeddingClients() {
+    void searchSkipsEmbeddingClient() {
         TaskRepository tasks = mock(TaskRepository.class);
         TaskSyncStateResolver sync = mock(TaskSyncStateResolver.class);
         TaskSearchIntentParser parser = mock(TaskSearchIntentParser.class);
@@ -139,6 +141,8 @@ class DemoAiIsolationTest {
                         userId, null, SecurityContextHelper.authoritiesOf(Provider.DEMO)));
         given(tasks.findAllByDeletedFalseAndProject_OwnerUserId(userId)).willReturn(List.of());
         given(sync.resolveAll(List.of())).willReturn(List.of());
+        given(parser.parse("데모"))
+                .willThrow(new TaskSearchGenerationException(ErrorCode.LLM_BUSY, "LLM concurrency limit reached"));
 
         ProjectTaskSearchService service = new ProjectTaskSearchService(
                 tasks,
@@ -149,7 +153,8 @@ class DemoAiIsolationTest {
                 Clock.system(TimeZones.SERVICE_ZONE));
 
         assertEquals(SemanticSearchStatus.DISABLED, service.search("데모").getSemanticStatus());
-        verifyNoInteractions(parser, embeddings);
+        verify(parser).parse("데모");
+        verifyNoInteractions(embeddings);
     }
 
     @Test

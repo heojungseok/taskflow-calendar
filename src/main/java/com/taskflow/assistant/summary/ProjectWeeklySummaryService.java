@@ -58,12 +58,9 @@ public class ProjectWeeklySummaryService {
         Project project = input.project();
         LocalDate weekStart = input.weekStart();
         LocalDate weekEnd = input.weekEnd();
-        Instant generatedAt = input.generatedAt();
         List<TaskSyncSnapshot> prioritizedTasks = input.prioritizedTasks();
-        List<TaskSyncSnapshot> syncedTasks = input.syncedTasks();
-        List<TaskSyncSnapshot> unsyncedTasks = input.unsyncedTasks();
         if (input.demo()) {
-            return buildDemoResponse(project, weekStart, weekEnd, generatedAt, syncedTasks, unsyncedTasks);
+            return demoSummary(input);
         }
 
         String modelName = llmClient.modelId(LlmFeature.WEEKLY_SUMMARY);
@@ -176,41 +173,38 @@ public class ProjectWeeklySummaryService {
             List<TaskSyncSnapshot> unsyncedTasks,
             boolean demo) {}
 
-    private WeeklySummaryResponse buildDemoResponse(
-            Project project,
-            LocalDate weekStart,
-            LocalDate weekEnd,
-            Instant generatedAt,
-            List<TaskSyncSnapshot> syncedTasks,
-            List<TaskSyncSnapshot> unsyncedTasks) {
-        return WeeklySummaryResponse.of(
-                project,
-                weekStart,
-                weekEnd,
-                generatedAt,
-                WeeklySummaryCacheStatus.DEMO_LOCAL,
-                syncedTasks.size() + unsyncedTasks.size(),
-                syncedTasks.size(),
-                unsyncedTasks.size(),
-                demoSection(syncedTasks, SummaryBucket.SYNCED),
-                demoSection(unsyncedTasks, SummaryBucket.UNSYNCED));
-    }
-
-    private WeeklySummarySectionResponse demoSection(List<TaskSyncSnapshot> tasks, SummaryBucket bucket) {
-        if (tasks.isEmpty()) {
-            return WeeklySummarySectionResponse.of(
-                    0, 0, WeeklySummaryResult.empty(bucket.getEmptySummary(), bucket.getEmptyNextActions()));
+    private WeeklySummaryResponse demoSummary(SummaryInput input) {
+        if (input.syncedTasks().isEmpty() && input.unsyncedTasks().isEmpty()) {
+            return DemoWeeklySummaryResponses.build(
+                    input.project(),
+                    input.weekStart(),
+                    input.weekEnd(),
+                    input.generatedAt(),
+                    input.syncedTasks(),
+                    input.unsyncedTasks());
         }
-        List<TaskSyncSnapshot> included = taskSelector.selectIncludedTasks(tasks, bucket);
-        return WeeklySummarySectionResponse.of(
-                tasks.size(),
-                included.size(),
-                WeeklySummaryResult.of(
-                        "데모 로컬 요약: " + tasks.size() + "개의 Task가 있습니다.",
-                        List.of(),
-                        List.of(),
-                        List.of("우선순위가 높은 Task부터 진행해보세요."),
-                        "demo-local"));
+        try {
+            return buildResponse(
+                    input.project(),
+                    input.weekStart(),
+                    input.weekEnd(),
+                    input.generatedAt(),
+                    input.syncedTasks(),
+                    input.unsyncedTasks(),
+                    WeeklySummaryCacheStatus.LIVE);
+        } catch (WeeklySummaryGenerationException e) {
+            log.info(
+                    "Demo weekly summary fell back to local response. projectId={}, errorCode={}",
+                    input.project().getId(),
+                    e.getErrorCode().getCode());
+            return DemoWeeklySummaryResponses.build(
+                    input.project(),
+                    input.weekStart(),
+                    input.weekEnd(),
+                    input.generatedAt(),
+                    input.syncedTasks(),
+                    input.unsyncedTasks());
+        }
     }
 
     private WeeklySummaryResponse buildResponse(

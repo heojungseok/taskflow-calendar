@@ -14,26 +14,25 @@ public class LlmConcurrencyLimiter {
     private static final int SERVICE_UNAVAILABLE = 503;
 
     private final Semaphore semaphore;
+    private final Semaphore demoSemaphore;
     private final Map<Long, Semaphore> userSemaphores = new ConcurrentHashMap<>();
     private final LlmLimitProperties properties;
 
     public LlmConcurrencyLimiter(LlmLimitProperties properties) {
         this.properties = properties;
         this.semaphore = new Semaphore(properties.concurrency(), true);
+        this.demoSemaphore = new Semaphore(properties.demo().concurrency(), true);
     }
 
-    public <T> T run(LlmFeature feature, Long userId, Supplier<T> call) {
+    public <T> T run(LlmFeature feature, Long userId, LlmTier tier, Supplier<T> call) {
         long startedAt = System.nanoTime();
-        long deadline = startedAt + properties.waitFor(feature).toNanos();
-        Semaphore userSemaphore = userId == null ? null : userSemaphore(userId);
-        acquireUser(userSemaphore, startedAt, deadline);
+        long deadline = tier == LlmTier.DEMO
+                ? startedAt
+                : startedAt + properties.waitFor(feature).toNanos();
+        Semaphore userSemaphore = userId == null ? null : userSemaphore(userId, tier);
+        acquireUser(userSemaphore, tier, startedAt, deadline);
         try {
-            acquire(semaphore, startedAt, deadline);
-            try {
-                return call.get();
-            } finally {
-                semaphore.release();
-            }
+            return runWithSeats(tier, startedAt, deadline, call);
         } finally {
             if (userSemaphore != null) {
                 userSemaphore.release();
@@ -41,15 +40,32 @@ public class LlmConcurrencyLimiter {
         }
     }
 
-    private Semaphore userSemaphore(Long userId) {
-        return userSemaphores.computeIfAbsent(userId, id -> new Semaphore(properties.userConcurrency(), true));
+    private <T> T runWithSeats(LlmTier tier, long startedAt, long deadline, Supplier<T> call) {
+        if (tier != LlmTier.DEMO) {
+            return runWithSeat(semaphore, startedAt, deadline, call);
+        }
+        return runWithSeat(demoSemaphore, startedAt, deadline, () -> runWithSeat(semaphore, startedAt, deadline, call));
     }
 
-    private void acquireUser(Semaphore permits, long startedAt, long deadline) {
+    private static <T> T runWithSeat(Semaphore seats, long startedAt, long deadline, Supplier<T> call) {
+        acquire(seats, startedAt, deadline);
+        try {
+            return call.get();
+        } finally {
+            seats.release();
+        }
+    }
+
+    private Semaphore userSemaphore(Long userId, LlmTier tier) {
+        return userSemaphores.computeIfAbsent(userId, id -> new Semaphore(properties.userConcurrencyOf(tier), true));
+    }
+
+    private void acquireUser(Semaphore permits, LlmTier tier, long startedAt, long deadline) {
         if (permits == null) {
             return;
         }
-        boolean queueFull = permits.availablePermits() == 0 && permits.getQueueLength() >= properties.userConcurrency();
+        boolean queueFull =
+                permits.availablePermits() == 0 && permits.getQueueLength() >= properties.userConcurrencyOf(tier);
         if (queueFull || !tryAcquire(permits, deadline)) {
             throw new LlmUserBusyException(elapsedMs(startedAt));
         }

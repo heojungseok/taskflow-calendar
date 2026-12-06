@@ -59,7 +59,13 @@ class GlobalExceptionHandlerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"LLM_USER_LIMIT, 429", "LLM_BUSY, 503", "RESOURCE_LIMIT, 409", "MUTATION_LIMIT, 429"})
+    @CsvSource({
+        "LLM_USER_LIMIT, 429",
+        "LLM_BUSY, 503",
+        "LLM_NOT_PERMITTED, 403",
+        "RESOURCE_LIMIT, 409",
+        "MUTATION_LIMIT, 429"
+    })
     @DisplayName("사용 한도 오류 코드는 정해진 HTTP 상태로 답한다")
     void usageLimitCodesMapToStatus(ErrorCode code, int status) throws Exception {
         mvc.perform(get("/probe/limit").param("code", code.name()))
