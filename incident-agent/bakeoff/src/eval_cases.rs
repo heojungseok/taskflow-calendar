@@ -6,8 +6,10 @@ use crate::variants::variants;
 const REFUSED: &str = "db-connection-refused.md";
 const POOL: &str = "db-connection-pool-exhausted.md";
 const NPE: &str = "unexpected-null-pointer.md";
+const EMBEDDING: &str = "task-search-embedding-schema-missing.md";
+const EXCHANGE: &str = "google-oauth-token-exchange-failed.md";
 
-const EXPECTED: [(&str, Option<&str>); 12] = [
+const EXPECTED: [(&str, Option<&str>); 15] = [
     ("db-down", Some(REFUSED)),
     ("db-lock-pool-exhausted", Some(POOL)),
     ("deploy-sort-npe", Some(NPE)),
@@ -20,6 +22,9 @@ const EXPECTED: [(&str, Option<&str>); 12] = [
     ("flyway-checksum", None),
     ("unknown-latency-broken-pipe", None),
     ("unknown-cpu-no-logs", None),
+    ("embedding-schema-missing", Some(EMBEDDING)),
+    ("google-exchange-failed", Some(EXCHANGE)),
+    ("redis-down", None),
 ];
 const VARIANT_BASES: [&str; 3] = ["db-down", "db-lock-pool-exhausted", "deploy-sort-npe"];
 

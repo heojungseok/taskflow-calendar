@@ -137,7 +137,7 @@ mod tests {
         let observed = observe(&ExceptionNames, &knowledge, &cases).unwrap();
         let report = render("fake", &cases, &observed);
 
-        assert_eq!(cases.len(), 18);
+        assert_eq!(cases.len(), 21);
         let sections: Vec<&str> = report.split("\n## ").collect();
         let exact_row = |kind: &str| {
             let section = sections.iter().find(|s| s.starts_with(kind)).unwrap();
@@ -148,7 +148,7 @@ mod tests {
         };
         assert_eq!(
             exact_row("요약: 재현"),
-            "| 정확 일치 | 3 | 3 | 0 | 0 | 2 | 2 | 0 | 0.0% |"
+            "| 정확 일치 | 5 | 5 | 0 | 0 | 3 | 3 | 0 | 0.0% |"
         );
         assert_eq!(
             exact_row("요약: 합성"),

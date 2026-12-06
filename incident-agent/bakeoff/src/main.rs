@@ -6,8 +6,15 @@ mod retrieval;
 mod retrieval_report;
 mod retrieval_score;
 mod run;
+mod scenario_expect;
+mod scenario_judge;
+mod scenario_render;
+mod scenario_report;
+mod scenario_run;
+mod scenario_set;
 mod scenarios;
 mod score;
+mod synthetic;
 mod variants;
 
 use std::env;
@@ -26,6 +33,9 @@ fn main() -> ExitCode {
     let url = env::var("OLLAMA_URL").unwrap_or_else(|_| DEFAULT_URL.to_owned());
     let think = env::var("BAKEOFF_THINK").is_ok_and(|value| value == "1");
     let args: Vec<String> = env::args().skip(1).collect();
+    if args.first().is_some_and(|mode| mode == "scenarios") {
+        return scenario_report_command();
+    }
     if args.first().is_some_and(|mode| mode == "retrieval") {
         let model = args.get(1).map_or(DEFAULT_EMBEDDING_MODEL, String::as_str);
         let prefixed = args.get(2).is_some_and(|flag| flag == "prefixed");
@@ -96,6 +106,28 @@ fn retrieval_report(url: &str, model: &str, prefixed: bool) -> ExitCode {
         }
         Err(error) => {
             eprintln!("embedding: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn scenario_report_command() -> ExitCode {
+    let result = scenario_set::load_scenarios().and_then(|scenarios| {
+        let expectations = scenario_set::load_expectations()?;
+        let knowledge = retrieval::repository_knowledge()?;
+        scenario_report::evaluate(&scenarios, &expectations, &knowledge)
+    });
+    match result {
+        Ok(rows) => {
+            print!("{}", scenario_render::render(&rows));
+            if scenario_report::problems(&rows).is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+        Err(error) => {
+            eprintln!("{error}");
             ExitCode::FAILURE
         }
     }
