@@ -43,8 +43,9 @@ public class ProjectTaskSearchService {
     public ProjectTaskSearchResponse search(String query) {
         Long userId = SecurityContextHelper.getCurrentUserId();
         boolean liveAi = SecurityContextHelper.isCurrentUserLiveAi();
+        boolean parsesIntent = liveAi || SecurityContextHelper.isCurrentUserDemoAi();
         SearchIntent intent = SearchIntentNormalizer.normalizeIntent(
-                liveAi ? parseIntent(query) : SearchIntentNormalizer.localIntent(query));
+                parsesIntent ? parseIntent(query) : SearchIntentNormalizer.localIntent(query));
         log.info(
                 "Task search parsed intent. queryType={}, targetType={}, domainType={}, mainAction={}, genericCompanionRequired={}, relationPolicy={}, timeIntent={}, priorityIntent={}, syncIntent={}, overallConfidence={}",
                 intent.getQueryType(),

@@ -204,6 +204,50 @@ class ProjectTaskRecommendationServiceTest {
         verify(taskRecommendationGenerator, never()).generate(any(), any(), anyInt(), any());
     }
 
+    private Task stubDemoUserWithOneTask() {
+        Task task = task("API 설계", TaskStatus.IN_PROGRESS, LocalDateTime.now().plusDays(1));
+        when(userRepository.findById(1L))
+                .thenReturn(Optional.of(com.taskflow.identity.user.User.createDemoUser(
+                        "demo-1", Instant.parse("2026-12-07T00:00:00Z"))));
+        when(projectRepository.findByIdAndOwnerUserId(1L, 1L)).thenReturn(Optional.of(project));
+        when(taskRepository.findAllByProjectIdAndDeletedFalse(1L)).thenReturn(List.of(task));
+        when(taskSyncStateResolver.resolve(task)).thenReturn(snapshot(task, TaskSyncState.SYNCED));
+        return task;
+    }
+
+    @Test
+    @DisplayName("getRecommendations_DEMO사용자도_실제LLM으로추천하고_캐시에저장하지않는다")
+    void getRecommendations_demoUser_callsLlmWithoutCaching() {
+        Task task = stubDemoUserWithOneTask();
+        when(taskRecommendationGenerator.generate(eq(project), any(), eq(1), any()))
+                .thenReturn(TaskRecommendationGenerationResult.of(
+                        List.of(TaskRecommendationItemResult.of(task.getId(), "태그", "보조", "이유"))));
+
+        ProjectTaskRecommendationResponse response = service.getRecommendations(1L);
+
+        assertEquals(TaskRecommendationCacheStatus.LIVE, response.getCacheStatus());
+        assertEquals("이유", response.getItems().get(0).getReason());
+        verify(taskRecommendationCacheService, never()).save(any(), any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(
+            value = com.taskflow.common.ErrorCode.class,
+            names = {"LLM_BUSY", "LLM_USER_LIMIT", "LLM_TIMEOUT", "LLM_INVALID_RESPONSE"})
+    @DisplayName("getRecommendations_DEMO사용자가_한도초과나생성실패면_규칙추천으로대체한다")
+    void getRecommendations_demoUserOverLimit_returnsLocalRecommendations(com.taskflow.common.ErrorCode code) {
+        stubDemoUserWithOneTask();
+        when(taskRecommendationGenerator.generate(eq(project), any(), eq(1), any()))
+                .thenThrow(new com.taskflow.assistant.recommendation.exception.TaskRecommendationGenerationException(
+                        code, "failed"));
+
+        ProjectTaskRecommendationResponse response = service.getRecommendations(1L);
+
+        assertEquals(TaskRecommendationCacheStatus.DEMO_LOCAL, response.getCacheStatus());
+        assertEquals(1, response.getItems().size());
+        verify(taskRecommendationCacheService, never()).save(any(), any());
+    }
+
     private Task task(String title, TaskStatus status, LocalDateTime dueAt) {
         Task task = Task.createTask(project, title, title + " description", null, null, dueAt, true);
         if (status == TaskStatus.IN_PROGRESS || status == TaskStatus.BLOCKED) {

@@ -30,6 +30,7 @@ public enum ErrorCode {
     LLM_TIMEOUT("LLM_TIMEOUT", "LLM request timed out"),
     LLM_USER_LIMIT("LLM_USER_LIMIT", "LLM call limit reached"),
     LLM_BUSY("LLM_BUSY", "LLM is busy"),
+    LLM_NOT_PERMITTED("LLM_NOT_PERMITTED", "LLM is not available for this account"),
     LLM_INVALID_RESPONSE("LLM_INVALID_RESPONSE", "LLM response was invalid"),
     WEEKLY_SUMMARY_FORCE_LIVE_DISABLED("WEEKLY_SUMMARY_FORCE_LIVE_DISABLED", "forceLive is disabled"),
 

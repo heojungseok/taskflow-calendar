@@ -96,7 +96,7 @@ public class GlobalExceptionHandler {
             case DEMO_CAPACITY_REACHED, LLM_CONFIG_INVALID, LLM_UPSTREAM_TEMPORARY_FAILURE, LLM_TIMEOUT, LLM_BUSY ->
                 HttpStatus.SERVICE_UNAVAILABLE;
             case LLM_INVALID_RESPONSE -> HttpStatus.BAD_GATEWAY;
-            case WEEKLY_SUMMARY_FORCE_LIVE_DISABLED -> HttpStatus.FORBIDDEN;
+            case WEEKLY_SUMMARY_FORCE_LIVE_DISABLED, LLM_NOT_PERMITTED -> HttpStatus.FORBIDDEN;
             default -> HttpStatus.BAD_REQUEST;
         };
     }

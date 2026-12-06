@@ -3,7 +3,6 @@ package com.taskflow.assistant.search;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -79,14 +78,16 @@ class SearchIntentOutsideTransactionTest {
     }
 
     @Test
-    @DisplayName("DEMO 사용자의 검색은 의도 해석 모델을 부르지 않는다")
-    void demoUserSkipsIntentParser() throws Exception {
+    @DisplayName("DEMO 사용자의 검색도 의도 해석 모델을 부른다")
+    void demoUserParsesIntent() throws Exception {
         User demo = save(
                 User.createDemoUser("demo-" + UUID.randomUUID(), Instant.now().plusSeconds(3_600)));
+        given(taskSearchIntentParser.parse(anyString()))
+                .willAnswer(invocation -> SearchIntentNormalizer.localIntent(invocation.getArgument(0)));
 
         search(demo, "이번 주 배포 일정");
 
-        verify(taskSearchIntentParser, never()).parse(anyString());
+        verify(taskSearchIntentParser).parse("이번 주 배포 일정");
     }
 
     private User save(User user) {
