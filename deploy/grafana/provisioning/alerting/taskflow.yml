@@ -500,6 +500,35 @@ groups:
             datasourceUid: __expr__
             model: {refId: C, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [2]}, operator: {type: and}, query: {params: [C]}, reducer: {type: last, params: []}, type: query}]}
 
+      - uid: taskflow-llm-limit-surge
+        title: llm limit surge
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        labels:
+          environment: public-demo
+          service: backend
+          severity: warning
+        annotations:
+          __dashboardUid__: taskflow
+          __panelId__: "54"
+          summary: 'LLM 한도 거절 급증 ({{ $labels.feature }})'
+          impact: LLM 기능이 10분 동안 10회 넘게 한도로 거절되어, 사용자가 검색·요약·추천 기능을 쓰지 못하고 있을 수 있습니다.
+          action: 대시보드의 LLM 한도 거절 패널에서 이유(busy, user_busy, user_limit)를 확인하세요. 한 사용자의 반복 호출이면 정상 한도 동작이고, busy가 계속되면 Ollama 응답 지연을 먼저 확인하세요. 읽기 전용으로 확인하고 설정은 바꾸지 마세요.
+          check_url: /api/auth/session
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model: {refId: A, expr: 'sum by (feature) (increase(taskflow_llm_limited_total{reason=~"busy|user_busy|user_limit"}[10m]))', instant: true}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [9]}, operator: {type: and}, query: {params: [C]}, reducer: {type: last, params: []}, type: query}]}
+
       - uid: taskflow-log-pipeline-silent
         title: backend log pipeline silent
         condition: C
