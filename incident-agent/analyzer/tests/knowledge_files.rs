@@ -126,6 +126,34 @@ fn search_text_is_the_title_symptom_and_cause_without_the_action() {
 }
 
 #[test]
+fn action_text_is_the_action_section_trimmed() {
+    let text = knowledge_doc(REFRESH, OUTBOX, "불가", CONFIRMED).replace(
+        "## 조치\nx",
+        "## 조치\n\n다시 연결한다.\n재시작은 도움이 되지 않는다.\n",
+    );
+    let (knowledge, _) = single("action-text", text);
+
+    assert_eq!(
+        knowledge.incidents()[0].action(),
+        "다시 연결한다.\n재시작은 도움이 되지 않는다."
+    );
+}
+
+#[test]
+fn action_longer_than_four_hundred_characters_is_rejected_so_no_quote_is_ever_cut() {
+    let doc = knowledge_doc(REFRESH, OUTBOX, "불가", CONFIRMED);
+    let with_action =
+        |chars: usize| doc.replace("## 조치\nx", &format!("## 조치\n{}", "가".repeat(chars)));
+
+    let (accepted, _) = single("action-400", with_action(400));
+    let (rejected, issues) = single("action-401", with_action(401));
+
+    assert_eq!(accepted.incidents().len(), 1);
+    assert!(rejected.incidents().is_empty());
+    assert!(issues[0].reason.contains("조치"), "{}", issues[0].reason);
+}
+
+#[test]
 fn evidence_source_is_required_and_must_be_repro_or_operation() {
     let doc = knowledge_doc(REFRESH, OUTBOX, "불가", CONFIRMED);
     for text in [

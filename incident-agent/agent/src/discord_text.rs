@@ -1,5 +1,6 @@
 use analyzer::{
-    Analysis, Blame, Confidence, ErrorGroup, Missing, Nature, SkipReason, Suspect, Trail, Window,
+    Analysis, Blame, Confidence, ErrorGroup, KnowledgeOrigin, KnownMatch, Missing, Nature,
+    SkipReason, Suspect, Trail, Window,
 };
 
 const MARKDOWN: &str = "\\*_~`|#[]()<>@";
@@ -17,6 +18,18 @@ pub(crate) fn safe(text: &str) -> String {
         }
     }
     escaped
+}
+
+pub(crate) fn known_incident_text(known: &KnownMatch) -> String {
+    let origin = match known.origin {
+        KnowledgeOrigin::Operation => "문서 근거: 운영",
+        KnowledgeOrigin::Repro => "문서 근거: 재현만, 운영 검증 전",
+    };
+    let source = safe(&known.source);
+    format!(
+        "알려진 장애: {source} ({origin})\n{source}의 조치(인용): {}",
+        safe(known.action.trim())
+    )
 }
 
 pub(crate) fn missing_text(missing: &[Missing]) -> Option<String> {

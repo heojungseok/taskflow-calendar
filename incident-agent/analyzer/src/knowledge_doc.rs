@@ -3,6 +3,10 @@ use crate::knowledge_file::IssueKind;
 use crate::model::KnowledgeOrigin;
 
 const SECTIONS: [&str; 4] = ["증상", "원인", "확인할 것", "조치"];
+const SYMPTOM: usize = 0;
+const CAUSE: usize = 1;
+const ACTION: usize = 3;
+const MAX_ACTION_CHARS: usize = 400;
 const MIN_MESSAGE_LETTERS: usize = 12;
 
 pub(crate) struct Rejection {
@@ -24,6 +28,7 @@ pub(crate) struct Doc {
     pub(crate) visitor_triggerable: bool,
     pub(crate) origin: KnowledgeOrigin,
     pub(crate) search_text: String,
+    pub(crate) action: String,
 }
 
 pub(crate) fn parse(text: &str) -> Result<Doc, Rejection> {
@@ -49,6 +54,11 @@ pub(crate) fn parse(text: &str) -> Result<Doc, Rejection> {
         sections.push(section_text(&lines, &headings, name)?);
     }
     let visitor_triggerable = visitor_flag(&visitor)?;
+    if sections[ACTION].chars().count() > MAX_ACTION_CHARS {
+        return Err(Rejection::malformed(format!(
+            "조치 절이 {MAX_ACTION_CHARS}자를 넘음: 안내에 인용할 때 잘리지 않아야 함"
+        )));
+    }
     check_pattern(&pattern, &logger)?;
     check_confirmed(&confirmed)?;
     Ok(Doc {
@@ -56,12 +66,13 @@ pub(crate) fn parse(text: &str) -> Result<Doc, Rejection> {
         visitor_triggerable,
         origin,
         search_text: search_text(&lines, &sections),
+        action: sections[ACTION].clone(),
     })
 }
 
 fn search_text(lines: &[&str], sections: &[String]) -> String {
     let title = lines[0].trim_start_matches("# ").trim();
-    format!("{title}\n{}\n{}", sections[0], sections[1])
+    format!("{title}\n{}\n{}", sections[SYMPTOM], sections[CAUSE])
 }
 
 fn headings<'a>(lines: &[&'a str]) -> Vec<(usize, &'a str)> {

@@ -1,6 +1,8 @@
 mod common;
 
-use analyzer::{Analysis, Evidence, Knowledge, LogLine, Service, SkipReason, triage};
+use analyzer::{
+    Analysis, Evidence, Knowledge, KnowledgeOrigin, LogLine, Service, SkipReason, triage,
+};
 use common::{FixedClock, FixedEvidence, ScriptedModel, alert, knowledge_doc, knowledge_from};
 
 fn evidence_with(text: &str) -> Evidence {
@@ -145,4 +147,34 @@ fn reproduced_document_is_attached_but_never_skips_analysis() {
     let known = reports[0].known_incident.as_ref().expect("known");
     assert_eq!(known.source, "db-pool.md");
     assert_eq!(reports[0].analysis, Analysis::Unknown);
+}
+
+#[test]
+fn known_match_carries_the_documents_action_and_origin() {
+    let documented = knowledge_from(
+        "known-action",
+        &[(
+            "db-pool.md",
+            knowledge_doc(
+                "ERROR o.h.e.j.s.SqlExceptionHelper : HikariPool# - Connection is not available",
+                "org.hibernate.engine.jdbc.spi.SqlExceptionHelper",
+                "불가",
+                "2026-11-26 정석님",
+            )
+            .replace("## 조치\nx", "## 조치\n잠금을 쥔 트랜잭션을 끝낸다."),
+        )],
+    );
+    let reports = triage(
+        &[alert("backend error logs", "backend", 1_000)],
+        &documented,
+        &FixedEvidence(evidence_with(
+            "ERROR o.h.e.j.s.SqlExceptionHelper : HikariPool-1 - Connection is not available, request timed out after 30000ms",
+        )),
+        &FixedClock(1_100),
+        &ScriptedModel::unknown(),
+    );
+
+    let known = reports[0].known_incident.as_ref().expect("known");
+    assert_eq!(known.action, "잠금을 쥔 트랜잭션을 끝낸다.");
+    assert_eq!(known.origin, KnowledgeOrigin::Operation);
 }

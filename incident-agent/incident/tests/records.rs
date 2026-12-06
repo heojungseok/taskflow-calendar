@@ -280,3 +280,34 @@ fn a_result_without_trigger_and_request_is_still_ignored() {
 
     assert!(commands.is_empty());
 }
+
+#[test]
+fn draft_names_the_known_incident_and_its_evidence_source_without_the_action_text() {
+    let mut incidents = incidents();
+    let commands = receive(&mut incidents, vec![alert("backend", T0)], T0);
+    let posted = analyze_all_with(&mut incidents, &commands, true, None, T0 + 60, |report| {
+        report.known_incident = Some(analyzer::KnownMatch {
+            source: "a-doc.md".to_owned(),
+            visitor_triggerable: false,
+            origin: analyzer::KnowledgeOrigin::Repro,
+            action: "문서에 적힌 조치 본문".to_owned(),
+        });
+    });
+    let incident = incident_ids(&posted)[0];
+
+    let markdown = draft(&verdict(
+        &mut incidents,
+        incident,
+        OWNER,
+        Verdict::Wrong {
+            actual_cause: "실제 원인".to_owned(),
+        },
+    ))
+    .expect("draft");
+
+    assert!(
+        markdown.contains("- 알려진 장애: a-doc.md (문서 근거 출처: 재현)"),
+        "{markdown}"
+    );
+    assert!(!markdown.contains("문서에 적힌 조치 본문"), "{markdown}");
+}
