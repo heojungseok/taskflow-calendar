@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use analyzer::{ANSWER_SCHEMA, Model, ModelError};
+use analyzer::{ANSWER_SCHEMA, Embedder, Model, ModelError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -45,6 +45,11 @@ struct ChatResponse {
 }
 
 #[derive(Deserialize)]
+struct EmbedResponse {
+    embeddings: Vec<Vec<f32>>,
+}
+
+#[derive(Deserialize)]
 struct ChatMessage {
     content: String,
 }
@@ -79,28 +84,7 @@ impl Ollama {
     }
 
     pub fn chat(&self, prompt: &str) -> Result<Reply, ModelError> {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(self.timeout))
-            .http_status_as_error(false)
-            .proxy(None)
-            .max_redirects(0)
-            .build()
-            .into();
-        let mut response = agent
-            .post(format!("{}/api/chat", self.base_url))
-            .send_json(self.request_body(prompt))
-            .map_err(model_error)?;
-        let status = response.status();
-        let body = response
-            .body_mut()
-            .with_config()
-            .limit(MAX_RESPONSE_BYTES)
-            .read_to_string();
-        if !status.is_success() {
-            let body = body.unwrap_or_default();
-            return Err(ModelError::Unavailable(format!("HTTP {status}: {body}")));
-        }
-        let body = body.map_err(model_error)?;
+        let body = self.post_json("api/chat", self.request_body(prompt))?;
         let reply: ChatResponse = serde_json::from_str(&body)
             .map_err(|error| ModelError::Unavailable(error.to_string()))?;
         if reply.prompt_eval_count + MAX_ANSWER_TOKENS > CONTEXT_TOKENS {
@@ -118,6 +102,31 @@ impl Ollama {
         })
     }
 
+    fn post_json(&self, path: &str, request: Value) -> Result<String, ModelError> {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(self.timeout))
+            .http_status_as_error(false)
+            .proxy(None)
+            .max_redirects(0)
+            .build()
+            .into();
+        let mut response = agent
+            .post(format!("{}/{path}", self.base_url))
+            .send_json(request)
+            .map_err(model_error)?;
+        let status = response.status();
+        let body = response
+            .body_mut()
+            .with_config()
+            .limit(MAX_RESPONSE_BYTES)
+            .read_to_string();
+        if !status.is_success() {
+            let body = body.unwrap_or_default();
+            return Err(ModelError::Unavailable(format!("HTTP {status}: {body}")));
+        }
+        body.map_err(model_error)
+    }
+
     fn request_body(&self, prompt: &str) -> Value {
         let schema: Value =
             serde_json::from_str(ANSWER_SCHEMA).expect("ANSWER_SCHEMA is valid JSON");
@@ -133,6 +142,23 @@ impl Ollama {
             "keep_alive": self.keep_alive,
             "options": {"temperature": 0.0, "num_predict": MAX_ANSWER_TOKENS, "num_ctx": CONTEXT_TOKENS},
         })
+    }
+}
+
+impl Embedder for Ollama {
+    fn embed(&self, text: &str) -> Result<Vec<f32>, ModelError> {
+        let body = self.post_json(
+            "api/embed",
+            json!({"model": self.model, "input": text, "keep_alive": self.keep_alive}),
+        )?;
+        let reply: EmbedResponse = serde_json::from_str(&body)
+            .map_err(|error| ModelError::Unavailable(error.to_string()))?;
+        reply
+            .embeddings
+            .into_iter()
+            .next()
+            .filter(|vector| !vector.is_empty())
+            .ok_or_else(|| ModelError::Unavailable("no embedding returned".to_owned()))
     }
 }
 

@@ -29,5 +29,5 @@ pub use model::{
     Guess, Knowledge, KnowledgeOrigin, KnownIncident, KnownMatch, LogLine, MetricSeries, Missing,
     Nature, Report, Requests, SeenPattern, Service, SkipReason, Suspect, Trail, Window,
 };
-pub use ports::{Clock, EvidenceError, EvidenceSource, Model, ModelError};
+pub use ports::{Clock, Embedder, EvidenceError, EvidenceSource, Model, ModelError};
 pub use triage::triage;

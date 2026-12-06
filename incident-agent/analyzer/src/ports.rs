@@ -10,6 +10,10 @@ pub trait Model {
     fn explain(&self, prompt: &str) -> Result<String, ModelError>;
 }
 
+pub trait Embedder {
+    fn embed(&self, text: &str) -> Result<Vec<f32>, ModelError>;
+}
+
 pub trait EvidenceSource {
     fn collect(&self, window: &Window, services: &[Service]) -> Result<Evidence, EvidenceError>;
 }

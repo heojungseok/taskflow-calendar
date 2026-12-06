@@ -2,7 +2,7 @@ mod common;
 
 use std::time::Duration;
 
-use analyzer::{ANSWER_SCHEMA, Model, ModelError};
+use analyzer::{ANSWER_SCHEMA, Embedder, Model, ModelError};
 use common::{OK_BODY, closed_port_url, serve, serve_late_chunked_body, serve_with_headers};
 use ollama::Ollama;
 
@@ -132,4 +132,45 @@ fn oversized_answer_is_unavailable() {
     let result = Ollama::new(&server.url, "qwen").explain("p");
 
     assert!(matches!(result, Err(ModelError::Unavailable(_))));
+}
+
+#[test]
+fn embedding_request_names_the_model_and_the_text_and_returns_the_vector() {
+    let server = serve(200, r#"{"embeddings":[[0.5,-1.0,2.0]]}"#, Duration::ZERO);
+
+    let vector = Ollama::new(&server.url, "embeddinggemma")
+        .embed("지문")
+        .unwrap();
+
+    let request = server.request_body();
+    assert_eq!(request["model"], "embeddinggemma");
+    assert_eq!(request["input"], "지문");
+    assert_eq!(request["keep_alive"], "10m");
+    assert_eq!(vector, vec![0.5, -1.0, 2.0]);
+}
+
+#[test]
+fn embedding_failures_are_the_same_errors_as_chat_failures() {
+    let no_vector = serve(200, r#"{"embeddings":[]}"#, Duration::ZERO);
+    let missing_model = serve(404, r#"{"error":"model not found"}"#, Duration::ZERO);
+    let slow = serve(200, r#"{"embeddings":[[1.0]]}"#, Duration::from_secs(2));
+
+    assert!(matches!(
+        Ollama::new(&no_vector.url, "e").embed("p"),
+        Err(ModelError::Unavailable(_))
+    ));
+    assert!(matches!(
+        Ollama::new(&missing_model.url, "e").embed("p"),
+        Err(ModelError::Unavailable(message)) if message.contains("not found")
+    ));
+    assert_eq!(
+        Ollama::new(&slow.url, "e")
+            .timeout(Duration::from_millis(200))
+            .embed("p"),
+        Err(ModelError::Timeout)
+    );
+    assert!(matches!(
+        Ollama::new(&closed_port_url(), "e").embed("p"),
+        Err(ModelError::Unavailable(_))
+    ));
 }
