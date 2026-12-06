@@ -3,6 +3,7 @@ mod report;
 mod run;
 mod scenarios;
 mod score;
+mod variants;
 
 use std::env;
 use std::path::Path;
