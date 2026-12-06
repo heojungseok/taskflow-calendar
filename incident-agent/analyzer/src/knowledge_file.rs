@@ -81,6 +81,7 @@ fn read_incident(path: &Path, accepted: &[KnownIncident]) -> Result<KnownInciden
         doc.signature,
         doc.visitor_triggerable,
         doc.origin,
+        doc.search_text,
     ))
 }
 
