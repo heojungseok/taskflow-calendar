@@ -1,5 +1,9 @@
-use crate::model::Knowledge;
+use crate::fingerprint::fingerprint_any_level;
+use crate::model::{Alert, Evidence, Knowledge};
 use crate::ports::{Embedder, ModelError};
+
+const BACKEND: &str = "backend";
+const MAX_QUERY_FINGERPRINTS: usize = 6;
 
 pub struct KnowledgeIndex {
     entries: Vec<Entry>,
@@ -76,4 +80,39 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
     } else {
         dot / (na * nb)
     }
+}
+
+pub fn retrieval_query(alerts: &[Alert], evidence: &Evidence) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for alert in alerts {
+        if !names.contains(&alert.name.as_str()) {
+            names.push(&alert.name);
+        }
+    }
+    let mut lines: Vec<String> = names.iter().map(|name| format!("알림: {name}")).collect();
+    lines.extend(frequent_fingerprints(evidence));
+    lines.join("\n")
+}
+
+fn frequent_fingerprints(evidence: &Evidence) -> Vec<String> {
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for log in evidence
+        .logs
+        .iter()
+        .filter(|log| log.service.as_str() == BACKEND)
+    {
+        let Some(found) = fingerprint_any_level(&log.text) else {
+            continue;
+        };
+        match counts.iter_mut().find(|(text, _)| *text == found.text) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((found.text, 1)),
+        }
+    }
+    counts.sort_by_key(|(text, count)| (!text.starts_with("ERROR "), std::cmp::Reverse(*count)));
+    counts
+        .into_iter()
+        .take(MAX_QUERY_FINGERPRINTS)
+        .map(|(text, _)| text)
+        .collect()
 }

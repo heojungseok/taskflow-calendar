@@ -31,5 +31,5 @@ pub use model::{
     Nature, Report, Requests, SeenPattern, Service, SkipReason, Suspect, Trail, Window,
 };
 pub use ports::{Clock, Embedder, EvidenceError, EvidenceSource, Model, ModelError};
-pub use retrieve::{KnowledgeIndex, Nearest, Retrieval};
+pub use retrieve::{KnowledgeIndex, Nearest, Retrieval, retrieval_query};
 pub use triage::triage;

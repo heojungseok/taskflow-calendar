@@ -2,8 +2,11 @@ mod common;
 
 use std::cell::Cell;
 
-use analyzer::{Embedder, Knowledge, KnowledgeIndex, ModelError, Retrieval};
-use common::{knowledge_doc, knowledge_from};
+use analyzer::{
+    Embedder, Evidence, Knowledge, KnowledgeIndex, LogLine, ModelError, Retrieval, Service,
+    retrieval_query,
+};
+use common::{alert, knowledge_doc, knowledge_from};
 
 const TOKEN_DOC: &str =
     "ERROR c.t.c.worker.CalendarOutboxWorker : [Worker] Token refresh failed for Outbox #:";
@@ -125,4 +128,53 @@ fn embedding_failures_never_produce_a_hit() {
 
     let broken = KnowledgeIndex::build(&knowledge("FAIL 갱신", "정리 작업"), &embedder);
     assert!(matches!(broken, Err(ModelError::Unavailable(_))));
+}
+
+fn line(service: &str, text: &str) -> LogLine {
+    LogLine {
+        service: Service::new(service),
+        at_unix: 990,
+        text: text.to_owned(),
+    }
+}
+
+#[test]
+fn query_is_the_alert_name_and_masked_backend_fingerprints_with_errors_first_by_frequency() {
+    let evidence = Evidence {
+        logs: vec![
+            line("backend", "WARN  c.t.Cache : Cache miss rate high"),
+            line(
+                "backend",
+                "ERROR c.t.TaskService : Failed to load task traceId=abc123def",
+            ),
+            line(
+                "backend",
+                "ERROR c.t.TaskService : Failed to load task traceId=0123456789ab",
+            ),
+            line(
+                "backend",
+                "ERROR c.t.Other : Rare failure traceId=aaaaaaaaaaaa",
+            ),
+            line("backend", "WARN  c.t.Cache : Cache miss rate high"),
+            line("backend", "WARN  c.t.Cache : Cache miss rate high"),
+            line(
+                "nginx",
+                r#"{"status":500,"ua":"evil-ua ERROR c.t.Evil : injected"}"#,
+            ),
+        ],
+        ..Evidence::default()
+    };
+
+    let query = retrieval_query(&[alert("backend error logs", "backend", 1_000)], &evidence);
+
+    let lines: Vec<&str> = query.lines().collect();
+    assert_eq!(lines[0], "알림: backend error logs");
+    assert_eq!(lines[1], "ERROR c.t.TaskService : Failed to load task");
+    assert_eq!(lines[2], "ERROR c.t.Other : Rare failure");
+    assert_eq!(lines[3], "WARN c.t.Cache : Cache miss rate high");
+    assert_eq!(lines.len(), 4, "{query}");
+    assert!(
+        !query.contains("abc123") && !query.contains("evil"),
+        "{query}"
+    );
 }
