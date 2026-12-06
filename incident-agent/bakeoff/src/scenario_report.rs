@@ -142,6 +142,19 @@ pub(crate) fn render(rows: &[Row]) -> String {
     for row in rows {
         let _ = writeln!(out, "{}", row_line(row));
     }
+    let notes: Vec<String> = rows
+        .iter()
+        .filter_map(|row| {
+            Some(format!(
+                "- {}: {}",
+                row.expect.name,
+                row.expect.note.as_ref()?
+            ))
+        })
+        .collect();
+    if !notes.is_empty() {
+        let _ = writeln!(out, "\n## 기대 수정 기록\n\n{}", notes.join("\n"));
+    }
     out
 }
 
@@ -208,6 +221,7 @@ mod tests {
             suspects_include: Vec::new(),
             nature: None,
             known_gap: None,
+            note: None,
         }
     }
 
@@ -230,6 +244,8 @@ mod tests {
         let knowledge = Knowledge::default();
         let mut gap = expectation("gap", Kind::Synthetic, "x.md");
         gap.known_gap = Some("문구가 달라 못 찾음".to_owned());
+        let mut noted = expectation("noted", Kind::Synthetic, "none");
+        noted.note = Some("처음 기대가 틀려서 고쳤다".to_owned());
         let mut closed = expectation("closed", Kind::Synthetic, "none");
         closed.known_gap = Some("이미 해소됨".to_owned());
         let rows = evaluate(

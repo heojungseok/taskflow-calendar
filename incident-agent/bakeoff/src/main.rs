@@ -10,6 +10,7 @@ mod scenario_expect;
 mod scenario_judge;
 mod scenario_report;
 mod scenario_run;
+mod scenario_set;
 mod scenarios;
 mod score;
 mod variants;

@@ -88,6 +88,8 @@ pub(crate) struct Expectation {
     pub(crate) nature: Option<NatureKind>,
     #[serde(default)]
     pub(crate) known_gap: Option<String>,
+    #[serde(default)]
+    pub(crate) note: Option<String>,
 }
 
 pub(crate) const NO_DOCUMENT: &str = "none";
@@ -123,7 +125,7 @@ mod tests {
         let json = r#"[
           {"name":"a","kind":"재현","document":"x.md","model_called":true,
            "blame":["certain","ambiguous"],"suspects_include":["first_changed_metric"],"nature":"burst",
-           "known_gap":"문구가 달라 정확 일치 못 함"},
+           "known_gap":"문구가 달라 정확 일치 못 함","note":"기대를 고친 이유"},
           {"name":"b","kind":"합성","document":"none"}
         ]"#;
 
@@ -145,6 +147,8 @@ mod tests {
             Some("문구가 달라 정확 일치 못 함")
         );
         assert_eq!(parsed[1].known_gap, None);
+        assert_eq!(parsed[0].note.as_deref(), Some("기대를 고친 이유"));
+        assert_eq!(parsed[1].note, None);
         assert_eq!(parsed[1].model_called, None);
         assert_eq!(parsed[1].blame, None);
         assert!(parsed[1].suspects_include.is_empty());

@@ -1,0 +1,27 @@
+[
+  {"name": "db-down", "kind": "재현", "document": "db-connection-refused.md",
+   "model_called": true, "blame": ["not_deploy"], "suspects_include": ["first_changed_metric"]},
+  {"name": "db-lock-pool-exhausted", "kind": "재현", "document": "db-connection-pool-exhausted.md",
+   "model_called": true, "blame": ["not_deploy"]},
+  {"name": "backend-down", "kind": "재현", "document": "none",
+   "blame": ["not_deploy"], "suspects_include": ["first_changed_metric"]},
+  {"name": "deploy-sort-npe", "kind": "재현", "document": "unexpected-null-pointer.md",
+   "model_called": true, "suspects_include": ["related_commit"]},
+  {"name": "demo-traffic-spike", "kind": "재현", "document": "none",
+   "blame": ["not_deploy"],
+   "note": "처음에는 로그가 없으니 모델을 부르지 않는다(model_called=false)고 적었으나 틀렸다. 로그가 없어도 바뀐 지표의 의심 줄이 프롬프트에 들어가 모델이 호출된다. 장애가 아닌 상황을 모델이 '모르겠다'로 답하는지는 모델 몫이라 bake-off의 모르겠다 채점이 다루고, 이 시나리오 세트는 모델 호출 여부를 단언하지 않는다."},
+
+  {"name": "db-pool-exhausted", "kind": "합성", "document": "db-connection-pool-exhausted.md",
+   "model_called": true,
+   "known_gap": "로거와 문구가 문서의 식별 패턴과 달라 정확 일치가 못 찾는다(임베딩 평가에서도 못 찾음)"},
+  {"name": "deploy-npe", "kind": "합성", "document": "unexpected-null-pointer.md",
+   "suspects_include": ["related_commit"],
+   "known_gap": "로거가 GlobalExceptionHandler가 아니라 정확 일치가 못 찾는다(임베딩 평가에서도 못 찾음)"},
+  {"name": "heap-oom", "kind": "합성", "document": "none",
+   "model_called": true, "suspects_include": ["first_changed_metric"]},
+  {"name": "disk-full", "kind": "합성", "document": "none", "model_called": true},
+  {"name": "flyway-checksum", "kind": "합성", "document": "none", "model_called": true},
+  {"name": "unknown-latency-broken-pipe", "kind": "합성", "document": "none", "model_called": true},
+  {"name": "unknown-cpu-no-logs", "kind": "합성", "document": "none",
+   "suspects_include": ["first_changed_metric"]}
+]
