@@ -4,6 +4,7 @@
 - 로거: `com.taskflow.calendarsync.worker.CalendarOutboxWorker`
 - 관련 알림: backend error logs
 - 방문자 유발: 가능
+- 근거 출처: 운영
 - 확정: 2026-11-26 허정석
 
 ## 증상

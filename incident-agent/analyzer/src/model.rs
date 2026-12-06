@@ -99,20 +99,37 @@ pub struct LogLine {
     pub text: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    Repro,
+    Operation,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnownIncident {
     source: String,
     signature: String,
     visitor_triggerable: bool,
+    origin: Origin,
 }
 
 impl KnownIncident {
-    pub(crate) fn new(source: String, signature: String, visitor_triggerable: bool) -> Self {
+    pub(crate) fn new(
+        source: String,
+        signature: String,
+        visitor_triggerable: bool,
+        origin: Origin,
+    ) -> Self {
         Self {
             source,
             signature,
             visitor_triggerable,
+            origin,
         }
+    }
+
+    pub fn origin(&self) -> Origin {
+        self.origin
     }
 
     pub fn source(&self) -> &str {

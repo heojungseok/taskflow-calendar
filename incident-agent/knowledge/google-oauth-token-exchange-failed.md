@@ -4,6 +4,7 @@
 - 로거: `com.taskflow.identity.oauth.GoogleOAuthService`
 - 관련 알림: backend error logs, security oauth failures
 - 방문자 유발: 가능
+- 근거 출처: 운영
 - 확정: 2026-11-26 허정석
 
 ## 증상

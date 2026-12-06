@@ -4,6 +4,7 @@
 - 로거: `com.taskflow.demo.DemoCleanupScheduler`
 - 관련 알림: cleanup failure, cleanup overdue
 - 방문자 유발: 불가
+- 근거 출처: 운영
 - 확정: 2026-11-26 허정석
 
 ## 증상

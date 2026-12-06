@@ -4,6 +4,7 @@
 - 로거: `com.zaxxer.hikari.pool.HikariPool`
 - 관련 알림: backend error logs
 - 방문자 유발: 불가
+- 근거 출처: 운영
 - 확정: 2026-11-26 정석님
 
 ## 증상
