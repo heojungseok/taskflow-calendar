@@ -13,8 +13,9 @@ fn manifest(path: &str) -> PathBuf {
 }
 
 fn confirmed_documents() -> Vec<(String, String)> {
-    std::fs::read_dir(manifest("../knowledge"))
-        .unwrap()
+    ["../knowledge", "../knowledge-drafts"]
+        .into_iter()
+        .flat_map(|dir| std::fs::read_dir(manifest(dir)).unwrap())
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
         .map(|path| {
