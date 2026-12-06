@@ -4,8 +4,8 @@ use incident::{Notice, ProposedAction};
 
 use crate::custom_id::CustomId;
 use crate::discord_text::{
-    analysis_text, blame_text, degraded_text, log_links, missing_text, nature_text, safe,
-    suspect_text, trail_text,
+    analysis_text, blame_text, degraded_text, known_incident_text, log_links, missing_text,
+    nature_text, safe, suspect_text, trail_text,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,7 +71,7 @@ fn render_incident(incident: u64, report: &Report, grafana_url: Option<&str>) ->
         ));
     }
     if let Some(known) = &report.known_incident {
-        lines.push(format!("알려진 장애: {}", safe(&known.source)));
+        lines.push(known_incident_text(known));
     }
     if !report.suspects.is_empty() {
         lines.push("코드가 고른 의심".to_owned());
@@ -227,6 +227,8 @@ pub(crate) fn render(notice: &Notice, grafana_url: Option<&str>) -> Message {
 
 #[cfg(test)]
 mod blame_tests;
+#[cfg(test)]
+mod known_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
