@@ -112,6 +112,7 @@ pub struct KnownIncident {
     visitor_triggerable: bool,
     origin: KnowledgeOrigin,
     search_text: String,
+    action: String,
 }
 
 impl KnownIncident {
@@ -121,6 +122,7 @@ impl KnownIncident {
         visitor_triggerable: bool,
         origin: KnowledgeOrigin,
         search_text: String,
+        action: String,
     ) -> Self {
         Self {
             source,
@@ -128,7 +130,12 @@ impl KnownIncident {
             visitor_triggerable,
             origin,
             search_text,
+            action,
         }
+    }
+
+    pub fn action(&self) -> &str {
+        &self.action
     }
 
     pub fn search_text(&self) -> &str {

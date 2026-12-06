@@ -126,6 +126,20 @@ fn search_text_is_the_title_symptom_and_cause_without_the_action() {
 }
 
 #[test]
+fn action_text_is_the_action_section_trimmed() {
+    let text = knowledge_doc(REFRESH, OUTBOX, "불가", CONFIRMED).replace(
+        "## 조치\nx",
+        "## 조치\n\n다시 연결한다.\n재시작은 도움이 되지 않는다.\n",
+    );
+    let (knowledge, _) = single("action-text", text);
+
+    assert_eq!(
+        knowledge.incidents()[0].action(),
+        "다시 연결한다.\n재시작은 도움이 되지 않는다."
+    );
+}
+
+#[test]
 fn evidence_source_is_required_and_must_be_repro_or_operation() {
     let doc = knowledge_doc(REFRESH, OUTBOX, "불가", CONFIRMED);
     for text in [
