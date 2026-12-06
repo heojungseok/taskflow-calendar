@@ -6,6 +6,7 @@ mod recent;
 mod search;
 mod server;
 mod sources;
+mod store;
 mod text;
 
 pub use server::serve_stdio;

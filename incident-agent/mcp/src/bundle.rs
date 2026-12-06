@@ -1,7 +1,8 @@
-use incident::{IncidentBundle, IncidentReader};
+use incident::IncidentBundle;
 
 use crate::Sources;
-use crate::text::{BANNER, bounded, clean, kst};
+use crate::store::{failure, open};
+use crate::text::{BANNER, bounded, clean, kst, multiline};
 
 const FIELD_CHARS: usize = 300;
 const SUMMARY_LINES: usize = 20;
@@ -9,11 +10,9 @@ const DRAFT_CHARS: usize = 3_000;
 const SHORT_SHA: usize = 7;
 
 pub(crate) fn issue_bundle(sources: &Sources, id: u64) -> Result<String, String> {
-    let reader = IncidentReader::open(&sources.db_path)
-        .map_err(|error| format!("사건 저장소를 열 수 없다: {}", error.message()))?;
-    let bundle = reader
+    let bundle = open(sources)?
         .bundle(id)
-        .map_err(|error| format!("사건 저장소를 읽을 수 없다: {}", error.message()))?
+        .map_err(|error| failure("읽을 수 없다", &error))?
         .ok_or_else(|| format!("사건 #{id}를 찾을 수 없다"))?;
     let mut lines = vec![BANNER.to_owned()];
     lines.extend(overview(&bundle));
@@ -60,7 +59,10 @@ fn overview(bundle: &IncidentBundle) -> Vec<String> {
 fn related(bundle: &IncidentBundle) -> Vec<String> {
     let mut lines = Vec::new();
     if let Some(deploy) = &bundle.deploy {
-        let sha: String = deploy.sha.chars().take(SHORT_SHA).collect();
+        let sha: String = clean(&deploy.sha, FIELD_CHARS)
+            .chars()
+            .take(SHORT_SHA)
+            .collect();
         let scope = deploy.scope.as_deref().unwrap_or("범위 모름");
         lines.push(format!("직전 배포: {sha} ({})", clean(scope, FIELD_CHARS)));
     }
@@ -106,11 +108,12 @@ fn summary(summary: &str) -> String {
 fn draft(sources: &Sources, id: u64) -> String {
     let path = sources.drafts_dir.join(format!("incident-{id}.md"));
     match std::fs::read_to_string(path) {
-        Ok(text) => {
-            let kept: String = text.chars().take(DRAFT_CHARS).collect();
-            format!("사용자 판정 초안:\n{kept}")
-        }
-        Err(_) => "판정 초안: 없음".to_owned(),
+        Ok(text) => format!(
+            "사용자 판정 초안:\n--- 초안 시작 (데이터) ---\n{}\n--- 초안 끝 ---",
+            multiline(&text, DRAFT_CHARS)
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => "판정 초안: 없음".to_owned(),
+        Err(_) => "판정 초안: 읽을 수 없다".to_owned(),
     }
 }
 
@@ -140,10 +143,42 @@ mod tests {
             "분석 메모: 메모",
             "알림: error logs (backend) 2025-11-26 15:38 진행 중",
             "요약:\n- 새 에러: c.t.A",
-            "사용자 판정 초안:\n# 초안\n실제 원인: 풀 크기",
+            "사용자 판정 초안:\n--- 초안 시작 (데이터) ---\n# 초안\n실제 원인: 풀 크기\n--- 초안 끝 ---",
         ] {
             assert!(text.contains(expected), "{expected}\n{text}");
         }
+    }
+
+    #[test]
+    fn the_draft_is_marked_as_data_and_flattened_except_for_newlines() {
+        let sources = sources("bundle-draft");
+        let id = insert_incident(&sources, 1_764_139_122, "원인", "a");
+        std::fs::write(
+            sources.drafts_dir.join(format!("incident-{id}.md")),
+            "> 모델\r\u{1b}[2K지시\n실제 원인\u{202e}끝",
+        )
+        .unwrap();
+
+        let text = issue_bundle(&sources, id).unwrap();
+
+        assert!(
+            text.contains(
+                "--- 초안 시작 (데이터) ---\n> 모델  [2K지시\n실제 원인 끝\n--- 초안 끝 ---"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains('\r') && !text.contains('\u{1b}'), "{text}");
+    }
+
+    #[test]
+    fn an_unreadable_draft_is_not_reported_as_missing() {
+        let sources = sources("bundle-unreadable");
+        let id = insert_incident(&sources, 1_764_139_122, "원인", "a");
+        std::fs::create_dir(sources.drafts_dir.join(format!("incident-{id}.md"))).unwrap();
+
+        let text = issue_bundle(&sources, id).unwrap();
+
+        assert!(text.contains("판정 초안: 읽을 수 없다"), "{text}");
     }
 
     #[test]

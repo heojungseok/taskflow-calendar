@@ -1,6 +1,5 @@
-use incident::IncidentReader;
-
 use crate::Sources;
+use crate::store::{failure, open};
 use crate::text::{BANNER, bounded, clean, kst};
 
 const DEFAULT_LIMIT: u32 = 10;
@@ -12,11 +11,9 @@ pub(crate) fn recent_issues(sources: &Sources, limit: Option<u32>) -> Result<Str
     if !(1..=MAX_LIMIT).contains(&limit) {
         return Err(format!("limit은 1~{MAX_LIMIT} 사이여야 한다"));
     }
-    let reader = IncidentReader::open(&sources.db_path)
-        .map_err(|error| format!("사건 저장소를 열 수 없다: {}", error.message()))?;
-    let incidents = reader
+    let incidents = open(sources)?
         .recent(usize::try_from(limit).unwrap_or(1))
-        .map_err(|error| format!("사건 저장소를 읽을 수 없다: {}", error.message()))?;
+        .map_err(|error| failure("읽을 수 없다", &error))?;
     if incidents.is_empty() {
         return Ok(format!("{BANNER}\n사건 기록이 없다"));
     }
@@ -107,6 +104,11 @@ mod tests {
         let error = recent_issues(&sources, None).unwrap_err();
 
         assert!(error.contains("사건 저장소"), "{error}");
+        assert!(
+            !error.contains(sources.db_path.to_str().unwrap()),
+            "{error}"
+        );
+        assert!(!error.contains("none.sqlite3"), "{error}");
         assert!(!sources.db_path.exists());
     }
 }
