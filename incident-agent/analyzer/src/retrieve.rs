@@ -20,6 +20,12 @@ pub struct Nearest {
     pub score: f32,
 }
 
+impl Nearest {
+    pub fn at_least(&self, threshold: f32) -> bool {
+        self.score > 0.0 && self.score >= threshold
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Retrieval {
     Hit { source: String, score: f32 },
@@ -46,11 +52,14 @@ impl KnowledgeIndex {
         embedder: &impl Embedder,
         query: &str,
     ) -> Result<Option<Nearest>, ModelError> {
-        let vector = embedder.embed(query)?;
+        if self.entries.is_empty() {
+            return Ok(None);
+        }
+        let vector = embedder.embed_query(query)?;
         let mut best: Option<Nearest> = None;
         for entry in &self.entries {
             let score = cosine(&vector, &entry.vector);
-            if best.as_ref().is_none_or(|b| score > b.score) {
+            if score.is_finite() && best.as_ref().is_none_or(|b| score > b.score) {
                 best = Some(Nearest {
                     source: entry.source.clone(),
                     score,
@@ -62,7 +71,7 @@ impl KnowledgeIndex {
 
     pub fn retrieve(&self, embedder: &impl Embedder, query: &str, threshold: f32) -> Retrieval {
         match self.nearest(embedder, query) {
-            Ok(Some(nearest)) if nearest.score >= threshold => Retrieval::Hit {
+            Ok(Some(nearest)) if nearest.at_least(threshold) => Retrieval::Hit {
                 source: nearest.source,
                 score: nearest.score,
             },
@@ -72,6 +81,9 @@ impl KnowledgeIndex {
 }
 
 fn cosine(a: &[f32], b: &[f32]) -> f32 {
+    if a.len() != b.len() {
+        return 0.0;
+    }
     let dot: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();
     let norm = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
     let (na, nb) = (norm(a), norm(b));

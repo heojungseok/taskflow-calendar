@@ -1,6 +1,6 @@
 use std::fmt::Write;
 
-use crate::eval_cases::{BASE, EvalCase, VARIANT};
+use crate::eval_cases::{EvalCase, REPRO, SYNTHETIC_KIND, VARIANT};
 use crate::retrieval::Observation;
 use crate::retrieval_score::{Tally, Verdict, judge};
 
@@ -9,7 +9,11 @@ const THRESHOLDS: [f32; 6] = [0.30, 0.40, 0.50, 0.60, 0.70, 0.80];
 pub(crate) fn render(embed_model: &str, cases: &[EvalCase], observed: &[Observation]) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "# 문서 검색 평가 (임베딩 모델: {embed_model})\n");
-    for kind in [BASE, VARIANT] {
+    let _ = writeln!(
+        out,
+        "- 색인에는 `knowledge-drafts/`의 초안이 확정된 것으로 들어 있다(운영 분석기에는 없는 문서).\n- 재현 사례와 그 변형은 문서를 쓸 때 본 데이터라 점수가 부풀 수 있다. 독립적인 평가는 합성 사례뿐이다.\n"
+    );
+    for kind in [REPRO, SYNTHETIC_KIND, VARIANT] {
         let selected: Vec<usize> = (0..cases.len())
             .filter(|&index| cases[index].kind == kind)
             .collect();
@@ -59,7 +63,7 @@ fn above(observation: &Observation, threshold: f32) -> Option<String> {
     observation
         .nearest
         .as_ref()
-        .filter(|nearest| nearest.score >= threshold)
+        .filter(|nearest| nearest.at_least(threshold))
         .map(|nearest| nearest.source.clone())
 }
 
@@ -85,4 +89,54 @@ fn summary_row(
         tally.spurious,
         tally.wrong_rate() * 100.0
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use analyzer::{Evidence, Nearest};
+
+    use super::*;
+
+    fn case(name: &str, kind: &'static str, expected: Option<&'static str>) -> EvalCase {
+        EvalCase {
+            name: name.to_owned(),
+            kind,
+            alerts: Vec::new(),
+            now: 0,
+            evidence: Evidence::default(),
+            expected,
+        }
+    }
+
+    fn seen(exact: Option<&str>, source: &str, score: f32) -> Observation {
+        Observation {
+            exact: exact.map(str::to_owned),
+            nearest: Some(Nearest {
+                source: source.to_owned(),
+                score,
+            }),
+        }
+    }
+
+    #[test]
+    fn embedding_rows_apply_the_threshold_inclusively_and_count_each_verdict_in_its_column() {
+        let cases = [
+            case("with-doc", REPRO, Some("a.md")),
+            case("without-doc", REPRO, None),
+        ];
+        let observed = [seen(Some("a.md"), "a.md", 0.65), seen(None, "a.md", 0.50)];
+
+        let report = render("fake", &cases, &observed);
+
+        for row in [
+            "| 정확 일치 | 1 | 1 | 0 | 0 | 1 | 1 | 0 | 0.0% |",
+            "| 임베딩 ≥0.30 | 1 | 1 | 0 | 0 | 1 | 0 | 1 | 50.0% |",
+            "| 임베딩 ≥0.50 | 1 | 1 | 0 | 0 | 1 | 0 | 1 | 50.0% |",
+            "| 임베딩 ≥0.60 | 1 | 1 | 0 | 0 | 1 | 1 | 0 | 0.0% |",
+            "| 임베딩 ≥0.70 | 1 | 0 | 0 | 1 | 1 | 1 | 0 | 0.0% |",
+            "| with-doc | 재현 | a.md | a.md | a.md (0.650) |",
+        ] {
+            assert!(report.contains(row), "{row}\n{report}");
+        }
+    }
 }

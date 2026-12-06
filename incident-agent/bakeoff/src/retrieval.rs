@@ -1,8 +1,9 @@
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use analyzer::{
-    Embedder, Evidence, Knowledge, KnowledgeIndex, Model, ModelError, Nearest, load_knowledge,
+    Embedder, Knowledge, KnowledgeIndex, Model, ModelError, Nearest, load_knowledge,
     retrieval_query, triage,
 };
 
@@ -42,22 +43,38 @@ pub(crate) fn observe(
 }
 
 fn exact_source(knowledge: &Knowledge, case: &EvalCase) -> Option<String> {
-    let evidence: Evidence = case.evidence.clone();
-    let mut reports = triage(
+    triage(
         &case.alerts,
         knowledge,
-        &Fixed(evidence),
+        &Fixed(case.evidence.clone()),
         &At(case.now),
         &NoModel,
-    );
-    reports.remove(0).known_incident.map(|known| known.source)
+    )
+    .into_iter()
+    .find_map(|report| report.known_incident)
+    .map(|known| known.source)
 }
 
 pub(crate) fn repository_knowledge() -> Result<Knowledge, String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let staging = std::env::temp_dir().join(format!("bakeoff-knowledge-{}", std::process::id()));
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let staging = std::env::temp_dir().join(format!(
+        "bakeoff-knowledge-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
     let _ = fs::remove_dir_all(&staging);
-    fs::create_dir_all(&staging).map_err(|error| error.to_string())?;
+    fs::create_dir(&staging).map_err(|error| error.to_string())?;
+    let loaded = stage_documents(&staging).map(|()| load_knowledge(&staging));
+    let _ = fs::remove_dir_all(&staging);
+    let (knowledge, issues) = loaded?;
+    match issues.first() {
+        Some(issue) => Err(format!("{}: {}", issue.file, issue.reason)),
+        None => Ok(knowledge),
+    }
+}
+
+fn stage_documents(staging: &Path) -> Result<(), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     for dir in ["knowledge", "knowledge-drafts"] {
         let entries = fs::read_dir(root.join(dir)).map_err(|error| format!("{dir}: {error}"))?;
         for entry in entries.filter_map(Result::ok) {
@@ -65,18 +82,19 @@ pub(crate) fn repository_knowledge() -> Result<Knowledge, String> {
             if path.extension().is_none_or(|ext| ext != "md") {
                 continue;
             }
+            let target = staging.join(entry.file_name());
+            if target.exists() {
+                return Err(format!(
+                    "같은 이름의 문서가 둘 있음: {:?}",
+                    entry.file_name()
+                ));
+            }
             let text = fs::read_to_string(&path).map_err(|error| error.to_string())?;
             let confirmed = text.replace("확정: 대기", "확정: 2000-01-01 평가");
-            fs::write(staging.join(entry.file_name()), confirmed)
-                .map_err(|error| error.to_string())?;
+            fs::write(target, confirmed).map_err(|error| error.to_string())?;
         }
     }
-    let (knowledge, issues) = load_knowledge(&staging);
-    let _ = fs::remove_dir_all(&staging);
-    match issues.first() {
-        Some(issue) => Err(format!("{}: {}", issue.file, issue.reason)),
-        None => Ok(knowledge),
-    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -108,7 +126,7 @@ mod tests {
     fn cases() -> Vec<EvalCase> {
         let mut scenarios = all();
         scenarios.extend(crate::cases::load(Path::new(crate::cases::CASES_DIR)).unwrap());
-        build(&scenarios)
+        build(&scenarios).unwrap()
     }
 
     #[test]
@@ -119,14 +137,26 @@ mod tests {
         let observed = observe(&ExceptionNames, &knowledge, &cases).unwrap();
         let report = render("fake", &cases, &observed);
 
-        assert_eq!(cases.len(), 27);
-        assert!(
-            report.contains("| 정확 일치 | 5 | 3 | 0 | 2 | 7 | 7 | 0 | 0.0% |"),
-            "{report}"
+        assert_eq!(cases.len(), 18);
+        let sections: Vec<&str> = report.split("\n## ").collect();
+        let exact_row = |kind: &str| {
+            let section = sections.iter().find(|s| s.starts_with(kind)).unwrap();
+            section
+                .lines()
+                .find(|l| l.starts_with("| 정확 일치"))
+                .unwrap()
+        };
+        assert_eq!(
+            exact_row("요약: 재현"),
+            "| 정확 일치 | 3 | 3 | 0 | 0 | 2 | 2 | 0 | 0.0% |"
         );
-        assert!(
-            report.contains("| 정확 일치 | 15 | 12 | 0 | 3 | 0 | 0 | 0 | 0.0% |"),
-            "{report}"
+        assert_eq!(
+            exact_row("요약: 합성"),
+            "| 정확 일치 | 2 | 0 | 0 | 2 | 5 | 5 | 0 | 0.0% |"
+        );
+        assert_eq!(
+            exact_row("요약: 변형"),
+            "| 정확 일치 | 6 | 3 | 0 | 3 | 0 | 0 | 0 | 0.0% |"
         );
         assert!(
             report.contains("| db-down · 스택 제거 | 변형 |"),

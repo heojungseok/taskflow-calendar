@@ -12,6 +12,10 @@ pub trait Model {
 
 pub trait Embedder {
     fn embed(&self, text: &str) -> Result<Vec<f32>, ModelError>;
+
+    fn embed_query(&self, text: &str) -> Result<Vec<f32>, ModelError> {
+        self.embed(text)
+    }
 }
 
 pub trait EvidenceSource {

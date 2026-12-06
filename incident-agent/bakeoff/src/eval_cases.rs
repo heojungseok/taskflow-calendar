@@ -23,7 +23,18 @@ const EXPECTED: [(&str, Option<&str>); 12] = [
 ];
 const VARIANT_BASES: [&str; 3] = ["db-down", "db-lock-pool-exhausted", "deploy-sort-npe"];
 
-pub(crate) const BASE: &str = "기본";
+const SYNTHETIC: [&str; 7] = [
+    "db-pool-exhausted",
+    "deploy-npe",
+    "heap-oom",
+    "disk-full",
+    "flyway-checksum",
+    "unknown-latency-broken-pipe",
+    "unknown-cpu-no-logs",
+];
+
+pub(crate) const REPRO: &str = "재현";
+pub(crate) const SYNTHETIC_KIND: &str = "합성";
 pub(crate) const VARIANT: &str = "변형";
 
 pub(crate) struct EvalCase {
@@ -35,16 +46,21 @@ pub(crate) struct EvalCase {
     pub(crate) expected: Option<&'static str>,
 }
 
-pub(crate) fn build(scenarios: &[Scenario]) -> Vec<EvalCase> {
+pub(crate) fn build(scenarios: &[Scenario]) -> Result<Vec<EvalCase>, String> {
     let mut cases = Vec::new();
     for scenario in scenarios {
         let Some((_, expected)) = EXPECTED.iter().find(|(name, _)| *name == scenario.name) else {
-            continue;
+            return Err(format!("평가 정답표에 없는 사례: {}", scenario.name));
+        };
+        let kind = if SYNTHETIC.contains(&scenario.name.as_str()) {
+            SYNTHETIC_KIND
+        } else {
+            REPRO
         };
         cases.push(case(
             scenario,
             scenario.name.clone(),
-            BASE,
+            kind,
             &scenario.evidence,
             *expected,
         ));
@@ -55,7 +71,7 @@ pub(crate) fn build(scenarios: &[Scenario]) -> Vec<EvalCase> {
             }
         }
     }
-    cases
+    Ok(cases)
 }
 
 fn case(

@@ -74,7 +74,6 @@ fn axes() -> Axes {
         ("토큰", [1.0, 0.0]),
         ("정리", [0.0, 1.0]),
         ("가까움", [3.0, 1.0]),
-        ("FAIL", [1.0, 1.0]),
     ])
 }
 
@@ -177,4 +176,43 @@ fn query_is_the_alert_name_and_masked_backend_fingerprints_with_errors_first_by_
         !query.contains("abc123") && !query.contains("evil"),
         "{query}"
     );
+}
+
+struct RoleAware;
+
+impl Embedder for RoleAware {
+    fn embed(&self, _: &str) -> Result<Vec<f32>, ModelError> {
+        Ok(vec![1.0, 0.0])
+    }
+
+    fn embed_query(&self, _: &str) -> Result<Vec<f32>, ModelError> {
+        Ok(vec![0.0, 1.0])
+    }
+}
+
+#[test]
+fn the_query_is_embedded_as_a_query_and_the_documents_as_documents() {
+    let index = KnowledgeIndex::build(&knowledge("토큰 갱신", "정리 작업"), &RoleAware).unwrap();
+
+    assert_eq!(index.retrieve(&RoleAware, "q", 0.0), Retrieval::Unknown);
+}
+
+struct ThreeWide;
+
+impl Embedder for ThreeWide {
+    fn embed(&self, _: &str) -> Result<Vec<f32>, ModelError> {
+        Ok(vec![1.0, 0.0, 0.0])
+    }
+}
+
+#[test]
+fn zero_similarity_and_mismatched_vector_lengths_are_never_a_hit() {
+    let embedder = Axes::new(&[("토큰", [1.0, 0.0])]);
+    let index = KnowledgeIndex::build(&knowledge("토큰 갱신", "정리 작업"), &embedder).unwrap();
+
+    assert_eq!(
+        index.retrieve(&embedder, "관련 없음", 0.0),
+        Retrieval::Unknown
+    );
+    assert_eq!(index.retrieve(&ThreeWide, "토큰", 0.0), Retrieval::Unknown);
 }

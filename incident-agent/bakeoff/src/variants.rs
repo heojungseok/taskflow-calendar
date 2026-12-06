@@ -5,18 +5,8 @@ const NOISE: [&str; 3] = [
     "WARN  c.t.Warmup : Warmup finished in slow mode",
     "ERROR c.t.Noise : Optional integration unavailable",
 ];
-const TIME_SHIFT: u64 = 3_600;
 
 pub(crate) fn variants(evidence: &Evidence) -> Vec<(&'static str, Evidence)> {
-    let with_logs = |logs: Vec<LogLine>| Evidence {
-        logs,
-        ..evidence.clone()
-    };
-    let map_logs = |change: &dyn Fn(&LogLine) -> LogLine| {
-        with_logs(evidence.logs.iter().map(change).collect())
-    };
-    let mut reversed = evidence.logs.clone();
-    reversed.reverse();
     let noisy = evidence
         .logs
         .iter()
@@ -27,40 +17,22 @@ pub(crate) fn variants(evidence: &Evidence) -> Vec<(&'static str, Evidence)> {
             text: (*text).to_owned(),
         }))
         .collect();
-    vec![
-        (
-            "숫자",
-            map_logs(&|l| LogLine {
-                text: shift_digits(&l.text),
-                ..l.clone()
-            }),
-        ),
-        (
-            "시각",
-            map_logs(&|l| LogLine {
-                at_unix: l.at_unix + TIME_SHIFT,
-                ..l.clone()
-            }),
-        ),
-        ("순서", with_logs(reversed)),
-        ("잡음", with_logs(noisy)),
-        (
-            "스택 제거",
-            map_logs(&|l| LogLine {
-                text: strip_stack(&l.text),
-                ..l.clone()
-            }),
-        ),
-    ]
-}
-
-fn shift_digits(text: &str) -> String {
-    text.chars()
-        .map(|c| match c.to_digit(10) {
-            Some(d) => char::from_digit((d + 3) % 10, 10).unwrap_or(c),
-            None => c,
+    let stripped = evidence
+        .logs
+        .iter()
+        .map(|l| LogLine {
+            text: strip_stack(&l.text),
+            ..l.clone()
         })
-        .collect()
+        .collect();
+    let with_logs = |logs: Vec<LogLine>| Evidence {
+        logs,
+        ..evidence.clone()
+    };
+    vec![
+        ("잡음", with_logs(noisy)),
+        ("스택 제거", with_logs(stripped)),
+    ]
 }
 
 fn strip_stack(text: &str) -> String {
@@ -71,12 +43,14 @@ fn strip_stack(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use analyzer::retrieval_query;
+
     use super::*;
 
-    fn line(at_unix: u64, text: &str) -> LogLine {
+    fn line(text: &str) -> LogLine {
         LogLine {
             service: Service::new("backend"),
-            at_unix,
+            at_unix: 100,
             text: text.to_owned(),
         }
     }
@@ -84,11 +58,8 @@ mod tests {
     fn evidence() -> Evidence {
         Evidence {
             logs: vec![
-                line(
-                    100,
-                    "ERROR c.t.A : id 120 traceId=a1b2 | java.io.IOException: x | at a.B",
-                ),
-                line(200, "WARN  c.t.B : slow"),
+                line("ERROR c.t.A : failed traceId=a1b2 | java.io.IOException: x | at a.B"),
+                line("WARN  c.t.B : slow"),
             ],
             ..Evidence::default()
         }
@@ -99,39 +70,23 @@ mod tests {
     }
 
     #[test]
-    fn each_variant_changes_one_thing_about_the_logs_and_is_deterministic() {
+    fn variants_add_noise_or_strip_stacks_and_each_changes_what_the_search_sees() {
         let all = variants(&evidence());
 
         let names: Vec<&str> = all.iter().map(|(name, _)| *name).collect();
-        assert_eq!(names, ["숫자", "시각", "순서", "잡음", "스택 제거"]);
+        assert_eq!(names, ["잡음", "스택 제거"]);
         let by = |name: &str| &all.iter().find(|(n, _)| *n == name).unwrap().1;
-
-        assert_eq!(
-            texts(by("숫자")),
-            [
-                "ERROR c.t.A : id 453 traceId=a4b5 | java.io.IOException: x | at a.B",
-                "WARN  c.t.B : slow"
-            ]
-        );
-        assert_eq!(
-            by("시각")
-                .logs
-                .iter()
-                .map(|l| l.at_unix)
-                .collect::<Vec<_>>(),
-            [3_700, 3_800]
-        );
-        assert_eq!(
-            texts(by("순서")),
-            ["WARN  c.t.B : slow", texts(&evidence())[0]]
-        );
         let noisy = texts(by("잡음"));
         assert_eq!(noisy.len(), 5);
         assert_eq!(&noisy[..2], &texts(&evidence())[..]);
         assert_eq!(
             texts(by("스택 제거")),
-            ["ERROR c.t.A : id 120 traceId=a1b2", "WARN  c.t.B : slow"]
+            ["ERROR c.t.A : failed traceId=a1b2", "WARN  c.t.B : slow"]
         );
+        let base = retrieval_query(&[], &evidence());
+        for (name, variant) in &all {
+            assert_ne!(retrieval_query(&[], variant), base, "{name}");
+        }
         assert_eq!(
             all.iter().map(|(_, e)| e.clone()).collect::<Vec<_>>(),
             variants(&evidence())

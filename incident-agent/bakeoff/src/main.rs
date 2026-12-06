@@ -1,5 +1,6 @@
 mod cases;
 mod eval_cases;
+mod prefixed_embedder;
 mod report;
 mod retrieval;
 mod retrieval_report;
@@ -27,7 +28,8 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.first().is_some_and(|mode| mode == "retrieval") {
         let model = args.get(1).map_or(DEFAULT_EMBEDDING_MODEL, String::as_str);
-        return retrieval_report(&url, model);
+        let prefixed = args.get(2).is_some_and(|flag| flag == "prefixed");
+        return retrieval_report(&url, model, prefixed);
     }
     let models: Vec<String> = if args.is_empty() {
         DEFAULT_MODELS.iter().map(|m| (*m).to_owned()).collect()
@@ -53,7 +55,7 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn retrieval_report(url: &str, model: &str) -> ExitCode {
+fn retrieval_report(url: &str, model: &str, prefixed: bool) -> ExitCode {
     let mut scenarios = scenarios::all();
     match cases::load(Path::new(cases::CASES_DIR)) {
         Ok(cases) => scenarios.extend(cases),
@@ -62,7 +64,13 @@ fn retrieval_report(url: &str, model: &str) -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    let cases = eval_cases::build(&scenarios);
+    let cases = match eval_cases::build(&scenarios) {
+        Ok(cases) => cases,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let knowledge = match retrieval::repository_knowledge() {
         Ok(knowledge) => knowledge,
         Err(error) => {
@@ -71,9 +79,19 @@ fn retrieval_report(url: &str, model: &str) -> ExitCode {
         }
     };
     let embedder = ollama::Ollama::new(url, model).keep_alive("2m");
-    match retrieval::observe(&embedder, &knowledge, &cases) {
+    let observed = if prefixed {
+        retrieval::observe(&prefixed_embedder::Prefixed(embedder), &knowledge, &cases)
+    } else {
+        retrieval::observe(&embedder, &knowledge, &cases)
+    };
+    let label = if prefixed {
+        format!("{model} + 질의·문서 접두")
+    } else {
+        model.to_owned()
+    };
+    match observed {
         Ok(observed) => {
-            print!("{}", retrieval_report::render(model, &cases, &observed));
+            print!("{}", retrieval_report::render(&label, &cases, &observed));
             ExitCode::SUCCESS
         }
         Err(error) => {
