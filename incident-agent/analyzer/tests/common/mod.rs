@@ -62,7 +62,7 @@ impl Model for ScriptedModel {
 
 pub fn knowledge_doc(signature: &str, logger: &str, visitor: &str, confirmed: &str) -> String {
     format!(
-        "# 문서\n\n- 식별 패턴: `{signature}`\n- 로거: `{logger}`\n- 관련 알림: backend error logs\n- 방문자 유발: {visitor}\n- 확정: {confirmed}\n\n## 증상\nx\n\n## 원인\nx\n\n## 확인할 것\nx\n\n## 조치\nx\n"
+        "# 문서\n\n- 식별 패턴: `{signature}`\n- 로거: `{logger}`\n- 관련 알림: backend error logs\n- 방문자 유발: {visitor}\n- 근거 출처: 운영\n- 확정: {confirmed}\n\n## 증상\nx\n\n## 원인\nx\n\n## 확인할 것\nx\n\n## 조치\nx\n"
     )
 }
 

@@ -109,6 +109,26 @@ fn visitor_flag_is_required_and_read() {
 }
 
 #[test]
+fn evidence_source_is_required_and_must_be_repro_or_operation() {
+    let doc = knowledge_doc(REFRESH, OUTBOX, "불가", CONFIRMED);
+    for text in [
+        doc.replace("- 근거 출처: 운영\n", ""),
+        doc.replace("- 근거 출처: 운영", "- 근거 출처: 추측"),
+        doc.replace("- 근거 출처: 운영", "- 근거 출처: 재현\n- 근거 출처: 운영"),
+    ] {
+        let (knowledge, issues) = single("source", text.clone());
+
+        assert!(knowledge.incidents().is_empty(), "{text}");
+        assert_eq!(issues[0].kind, IssueKind::Malformed, "{text}");
+        assert!(
+            issues[0].reason.contains("근거 출처"),
+            "{}",
+            issues[0].reason
+        );
+    }
+}
+
+#[test]
 fn duplicate_header_items_and_overlapping_signatures_are_rejected() {
     let duplicated = knowledge_doc(REFRESH, OUTBOX, "불가", CONFIRMED)
         .replace("- 확정:", "- 방문자 유발: 가능\n- 확정:");

@@ -1,5 +1,6 @@
 use crate::fingerprint::fingerprint;
 use crate::knowledge_file::IssueKind;
+use crate::model::KnowledgeOrigin;
 
 const SECTIONS: [&str; 4] = ["증상", "원인", "확인할 것", "조치"];
 const MIN_MESSAGE_LETTERS: usize = 12;
@@ -21,6 +22,7 @@ impl Rejection {
 pub(crate) struct Doc {
     pub(crate) signature: String,
     pub(crate) visitor_triggerable: bool,
+    pub(crate) origin: KnowledgeOrigin,
 }
 
 pub(crate) fn parse(text: &str) -> Result<Doc, Rejection> {
@@ -39,6 +41,7 @@ pub(crate) fn parse(text: &str) -> Result<Doc, Rejection> {
     let logger = backticked(&bullet(header, "로거")?);
     bullet(header, "관련 알림")?;
     let visitor = bullet(header, "방문자 유발")?;
+    let origin = origin_flag(&bullet(header, "근거 출처")?)?;
     let confirmed = bullet(header, "확정")?;
     for name in SECTIONS {
         section_is_filled(&lines, &headings, name)?;
@@ -49,6 +52,7 @@ pub(crate) fn parse(text: &str) -> Result<Doc, Rejection> {
     Ok(Doc {
         signature: pattern,
         visitor_triggerable,
+        origin,
     })
 }
 
@@ -107,6 +111,16 @@ fn visitor_flag(value: &str) -> Result<bool, Rejection> {
         "불가" => Ok(false),
         _ => Err(Rejection::malformed(
             "방문자 유발 항목은 '가능' 또는 '불가'여야 함".to_owned(),
+        )),
+    }
+}
+
+fn origin_flag(value: &str) -> Result<KnowledgeOrigin, Rejection> {
+    match value {
+        "재현" => Ok(KnowledgeOrigin::Repro),
+        "운영" => Ok(KnowledgeOrigin::Operation),
+        _ => Err(Rejection::malformed(
+            "근거 출처 항목은 '재현' 또는 '운영'이어야 함".to_owned(),
         )),
     }
 }

@@ -116,3 +116,33 @@ fn known_incident_that_visitors_can_trigger_is_attached_but_does_not_skip_analys
         Analysis::Skipped(SkipReason::KnownIncident)
     );
 }
+
+#[test]
+fn reproduced_document_is_attached_but_never_skips_analysis() {
+    let reproduced = knowledge_from(
+        "known-repro",
+        &[(
+            "db-pool.md",
+            knowledge_doc(
+                "ERROR o.h.e.j.s.SqlExceptionHelper : HikariPool# - Connection is not available",
+                "org.hibernate.engine.jdbc.spi.SqlExceptionHelper",
+                "불가",
+                "2026-11-26 정석님",
+            )
+            .replace("- 근거 출처: 운영", "- 근거 출처: 재현"),
+        )],
+    );
+    let reports = triage(
+        &[alert("backend error logs", "backend", 1_000)],
+        &reproduced,
+        &FixedEvidence(evidence_with(
+            "ERROR o.h.e.j.s.SqlExceptionHelper : HikariPool-1 - Connection is not available, request timed out after 30000ms",
+        )),
+        &FixedClock(1_100),
+        &ScriptedModel::unknown(),
+    );
+
+    let known = reports[0].known_incident.as_ref().expect("known");
+    assert_eq!(known.source, "db-pool.md");
+    assert_eq!(reports[0].analysis, Analysis::Unknown);
+}
