@@ -7,6 +7,7 @@ mod retrieval_report;
 mod retrieval_score;
 mod run;
 mod scenario_expect;
+mod scenario_run;
 mod scenarios;
 mod score;
 mod variants;
