@@ -38,6 +38,40 @@ pub(crate) enum NatureKind {
     Unknown,
 }
 
+impl BlameKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Certain => "certain",
+            Self::Ambiguous => "ambiguous",
+            Self::NotDeploy => "not_deploy",
+            Self::Pending => "pending",
+        }
+    }
+}
+
+impl SuspectKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::NewError => "new_error",
+            Self::IncreasedError => "increased_error",
+            Self::NewWarning => "new_warning",
+            Self::IncreasedWarning => "increased_warning",
+            Self::FirstChangedMetric => "first_changed_metric",
+            Self::RelatedCommit => "related_commit",
+        }
+    }
+}
+
+impl NatureKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Burst => "burst",
+            Self::Periodic => "periodic",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Expectation {
